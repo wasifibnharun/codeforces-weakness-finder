@@ -26,6 +26,8 @@ function loadApp(names, globals = {}) {
           }
         },
         addEventListener() {},
+        setAttribute() {},
+        removeAttribute() {},
         focus() {},
         getContext() { return id; },
         querySelectorAll() { return []; }

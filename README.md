@@ -1,21 +1,17 @@
 # Weakness Finder
 
-A zero-build, single-file Codeforces dashboard that shows where submissions ran into judged failures and suggests up to three unsolved problems to practice next.
+A free, zero-build Codeforces dashboard that shows which problems took retries and suggests up to three unsolved problems to practice next.
 
-![License: MIT](https://img.shields.io/badge/License-MIT-00f0ff.svg)
-![Zero Build](https://img.shields.io/badge/Build-Zero%20Build%20%2F%20Single%20HTML-ff2bd6.svg)
-![Chart.js](https://img.shields.io/badge/Charts-Chart.js%204.4-b6ff3c.svg)
-![GitHub Pages Ready](https://img.shields.io/badge/Deploy-GitHub%20Pages%20Ready-00f0ff.svg)
+[Open the live demo](https://wasifibnharun.github.io/codeforces-weakness-finder/)
+
+![Weakness Finder showing a live analysis of tourist, with rated profile, judged failures by tag, and solved problems by difficulty](assets/dashboard.png)
 
 ## Features
 
-- **Neon Cyberpunk UI**: Near-black grid/scanline theme (`#0a0a12`) with layered cyan (`#00f0ff`), magenta (`#ff2bd6`), and lime (`#b6ff3c`) glows, glass cards, `Orbitron` + `JetBrains Mono` typography, smooth count-up stats, animated bars, and mobile-first responsive design with no horizontal scroll.
-- **Operative Profile Card**: Displays rating, rank, unique problems solved, solutions found after a judged failure, and judged problems still unsolved.
-- **Practice Focus**: The radar and ranked list use the share of judged problems with a failure before first acceptance or with a failure and no acceptance yet. The list also shows eventual completion.
-- **Difficulty Distribution**: Bar chart of unique solved problems grouped into rating buckets from `800` through `2400+`.
-- **Practice Recommendations**: Suggests up to three unsolved problems. The dashboard labels general practice and any suggestions outside the displayed target.
-- **Direct Codeforces access**: Requests are paced per tab, time out after 15 seconds, and allow one bounded retry for a rate-limit response. The dashboard can show submission analysis during a catalog outage.
-- **Share Diagnostic**: A copyable summary with solved counts and the evidence behind any practice focus.
+- A profile summary of unique solved problems, solutions found after a judged failure, and judged problems still unsolved.
+- A tag radar, practice focus list, and difficulty chart. Chart data is available in tables, including a compact tag table on narrow screens.
+- Up to three practice recommendations near the target rating, with wider picks and general picks labeled on each card.
+- A copyable text summary and optional downloadable PNG generated in the browser.
 
 ## Quick Start
 
@@ -32,9 +28,9 @@ No build step, bundler, or package installation is required.
    ```
    Then visit `http://localhost:8000`.
 
-## How It Works
+## Methodology
 
-1. **API Endpoints** (`https://codeforces.com/api/`):
+1. **Data** comes from the public Codeforces API:
    - `user.info?handles=HANDLE` — fetches profile metadata, rank, and rating.
    - `user.status?handle=HANDLE` — fetches all user submissions.
    - `problemset.problems` — fetches the Codeforces problem catalog with ratings, tags, and solve counts. A validated local catalog is fresh for 24 hours and can be used for up to seven days if a refresh fails. Profiles and submissions are held in memory for the current analysis.
@@ -42,10 +38,14 @@ No build step, bundler, or package installation is required.
    - Group submissions by problem and deduplicate submission IDs. A problem is eventually solved if any submission has verdict `OK`.
    - Track judged failures before the first acceptance by submission order. Wrong answers, compilation and runtime errors, resource-limit failures, partial results, security violations, and challenged solutions count as judged failures. Pending, missing, skipped, and judge-side failures are excluded.
    - **Eventual completion** is solved problems divided by distinct judged problems. **Share with judged failures** also counts eventual solves that followed a failure. A problem contributes once to each tag it carries.
-   - Tags need five distinct judged problems to appear in the radar or qualify as a practice focus. The radar needs three eligible tags. These are summaries of observed submissions across practice and contests. Difficulty, editorial use, and unsubmitted work can affect interpretation.
+   - Tags need five distinct judged problems to appear in the tag data or qualify as a practice focus. The radar needs three eligible tags. Five is a display threshold. These are summaries of observed submissions across practice and contests. Difficulty, editorial use, and unsubmitted work can affect interpretation.
 3. **Recommendations**
    - The initial target is current rating +100 to +200, rounded to 100-point steps with an 800 floor, or 800–1000 for unrated handles.
    - Prefer unsolved problems within that window and match the measured practice tags where possible. General picks and wider rating picks are marked on their cards.
+
+## Reliability and privacy
+
+The browser sends the handle directly to Codeforces. Requests are paced per tab, time out after 15 seconds, and can retry a rate-limit response once when the required wait is short. A catalog outage leaves profile and submission analysis available. Chart data remains readable in tables during a chart-script outage. PNG exports are generated locally when requested.
 
 ## Tests
 
