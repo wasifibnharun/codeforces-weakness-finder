@@ -14,11 +14,7 @@ A zero-build, single-file Codeforces dashboard that shows where submissions ran 
 - **Practice Focus**: The radar and ranked list use the share of judged problems with a failure before first acceptance or with a failure and no acceptance yet. The list also shows eventual completion.
 - **Difficulty Distribution**: Bar chart of unique solved problems grouped into rating buckets from `800` through `2400+`.
 - **Practice Recommendations**: Suggests up to three unsolved problems. The dashboard labels general practice and any suggestions outside the displayed target.
-- **Resilient API Client**:
-  - Sequential Codeforces API calls paced at ~1 request every 2.1 seconds.
-  - 24-hour `localStorage` caching for `problemset.problems` wrapped in `try/catch`.
-  - Automatic CORS proxy fallback via `PROXY_URL`.
-  - Escapes all untrusted API strings before DOM insertion.
+- **Direct Codeforces access**: Requests are paced per tab, time out after 15 seconds, and allow one bounded retry for a rate-limit response. The dashboard can show submission analysis during a catalog outage.
 - **Share Diagnostic**: A copyable summary with solved counts and the evidence behind any practice focus.
 
 ## Quick Start
@@ -41,7 +37,7 @@ No build step, bundler, or package installation is required.
 1. **API Endpoints** (`https://codeforces.com/api/`):
    - `user.info?handles=HANDLE` — fetches profile metadata, rank, and rating.
    - `user.status?handle=HANDLE` — fetches all user submissions.
-   - `problemset.problems` — fetches the full Codeforces problem catalog with ratings, tags, and solve counts (cached in `localStorage` for 24 hours).
+   - `problemset.problems` — fetches the Codeforces problem catalog with ratings, tags, and solve counts. A validated local catalog is fresh for 24 hours and can be used for up to seven days if a refresh fails. Profiles and submissions are held in memory for the current analysis.
 2. **Judged problem history**
    - Group submissions by problem and deduplicate submission IDs. A problem is eventually solved if any submission has verdict `OK`.
    - Track judged failures before the first acceptance by submission order. Wrong answers, compilation and runtime errors, resource-limit failures, partial results, security violations, and challenged solutions count as judged failures. Pending, missing, skipped, and judge-side failures are excluded.
@@ -51,21 +47,16 @@ No build step, bundler, or package installation is required.
    - The initial target is current rating +100 to +200, rounded to 100-point steps with an 800 floor, or 800–1000 for unrated handles.
    - Prefer unsolved problems within that window and match the measured practice tags where possible. General picks and wider rating picks are marked on their cards.
 
-Run the deterministic analysis and rendering tests with Node.js 22 or later:
+## Tests
+
+Node.js 24 and Chromium are used for development checks. GitHub Actions runs the checks on pull requests and before a Pages deployment. The smoke test uses controlled Codeforces responses.
 
 ```sh
-node --test tests/analysis.test.cjs
+npm ci
+npm test
+npx playwright-core install chromium
+npm run test:browser
 ```
-
-## Configuration
-
-At the top of the `<script>` tag in `index.html`, you can customize the CORS fallback proxy:
-
-```js
-const PROXY_URL = 'https://corsproxy.io/?url=';
-```
-
-Direct requests to Codeforces are always tried first; `PROXY_URL` is only used when a direct browser `fetch` is blocked or unparseable.
 
 ## Deploying to GitHub Pages
 

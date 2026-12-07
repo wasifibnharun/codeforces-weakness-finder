@@ -1077,7 +1077,7 @@
           <h2 class="section-title section-title--lime">Practice Recommendations</h2>
           <span id="targetRangePill" class="target-range-pill"></span>
         </div>
-        <p id="recommendationNote" class="unexplored-note"></p>
+        <p id="recommendationNote" class="unexplored-note" role="status"></p>
         <div id="problemsGrid" class="problems-grid"></div>
       </section>
 
@@ -1088,6 +1088,7 @@
           <div id="shareText" class="share-text-box"></div>
           <button id="copyBtn" class="btn-copy" type="button">Copy text</button>
         </div>
+        <p id="copyStatus" class="unexplored-note" role="status"></p>
       </section>
     </div>
 
@@ -1101,17 +1102,13 @@
     (() => {
       'use strict';
 
-      // =========================================================================
-      // CORS PROXY CONFIGURATION
-      // Direct Codeforces API calls are attempted first; if blocked by CORS,
-      // requests automatically retry through PROXY_URL + encodeURIComponent(url).
-      // =========================================================================
-      const PROXY_URL = 'https://corsproxy.io/?url=';
-
       const CF_API_BASE = 'https://codeforces.com/api/';
-      const API_DELAY_MS = 2100; // Respect ~1 request per 2 seconds rate limit
+      const API_DELAY_MS = 2100;
+      const API_TIMEOUT_MS = 15000;
+      const MAX_AUTO_WAIT_MS = 8000;
       const CACHE_KEY = 'cf_weakness_finder_problemset_v1';
-      const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+      const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+      const CACHE_MAX_AGE_MS = 7 * CACHE_TTL_MS;
       const MIN_JUDGED_PROBLEMS_PER_TAG = 5;
       const JUDGED_FAILURES = new Set([
         'PARTIAL', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'WRONG_ANSWER',
@@ -1148,11 +1145,12 @@
       const problemsGrid = document.getElementById('problemsGrid');
       const shareTextEl = document.getElementById('shareText');
       const copyBtn = document.getElementById('copyBtn');
+      const copyStatus = document.getElementById('copyStatus');
 
       let radarChartInstance = null;
       let difficultyChartInstance = null;
       let isAnalyzing = false;
-      let lastNetworkRequestTs = 0;
+      let nextNetworkRequestAt = 0;
       let currentShareText = '';
       const activeCountFrames = new WeakMap();
 
@@ -1190,18 +1188,6 @@
         errorBanner.classList.add('hidden');
       }
 
-      // Format raw Codeforces API comments into friendly error text
-      function formatFriendlyError(comment) {
-        const raw = String(comment || 'Unknown Codeforces API error');
-        if (/not found/i.test(raw)) {
-          return `Handle not found (${raw})`;
-        }
-        if (/call limit exceeded/i.test(raw)) {
-          return `Codeforces rate limit reached. Please wait a few seconds and retry (${raw})`;
-        }
-        return raw;
-      }
-
       // Smooth count-up animation for numeric profile stats
       function animateCountUp(el, target, duration = 850) {
         const prevFrame = activeCountFrames.get(el);
@@ -1226,124 +1212,160 @@
         activeCountFrames.set(el, requestAnimationFrame(step));
       }
 
-      // ===== Codeforces API Client with Rate Limiting & CORS Proxy Fallback =====
+      // ===== Direct Codeforces API Client =====
 
-      async function fetchJsonWithFallback(url) {
-        let response;
+      class RateLimitError extends Error {
+        constructor(retryAfter) {
+          super('Codeforces is limiting requests. Wait a moment and try again.');
+          this.retryAfter = retryAfter;
+        }
+      }
+
+      function getRetryDelay(header) {
+        if (!header) return API_DELAY_MS;
+        const delay = /^\d+$/.test(header)
+          ? Number(header) * 1000
+          : Date.parse(header) - Date.now();
+        return Number.isFinite(delay) ? Math.max(API_DELAY_MS, delay) : API_DELAY_MS;
+      }
+
+      async function fetchCodeforces(endpoint) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
         try {
-          response = await fetch(url, { mode: 'cors' });
-        } catch (directErr) {
-          // Direct request likely failed due to CORS or network restriction; retry via proxy
-          if (!PROXY_URL) {
-            throw new Error('Network error contacting Codeforces API and no PROXY_URL is configured.');
-          }
-          const proxiedUrl = PROXY_URL + encodeURIComponent(url);
+          const response = await fetch(CF_API_BASE + endpoint, {
+            mode: 'cors',
+            credentials: 'omit',
+            signal: controller.signal
+          });
+          if (response.status === 429) throw new RateLimitError(getRetryDelay(response.headers.get('Retry-After')));
+
+          let data;
           try {
-            response = await fetch(proxiedUrl);
-          } catch (proxyErr) {
-            throw new Error('Failed to reach Codeforces API directly and via CORS proxy.');
+            data = await response.json();
+          } catch (error) {
+            if (controller.signal.aborted) throw error;
+            const detail = response.ok ? 'an unreadable response' : 'HTTP ' + response.status;
+            throw new Error('Codeforces returned ' + detail + '. Try again shortly.');
           }
-        }
 
-        let data;
-        try {
-          data = await response.json();
-        } catch {
-          // If direct response wasn't parseable JSON (e.g. gateway page), retry once via proxy
-          if (PROXY_URL && !response.url.startsWith(PROXY_URL)) {
-            const proxyRes = await fetch(PROXY_URL + encodeURIComponent(url));
-            data = await proxyRes.json();
-          } else {
-            throw new Error(`Invalid response from Codeforces API (HTTP ${response.status}).`);
+          if (data?.status === 'FAILED') {
+            if (/call limit exceeded/i.test(data.comment)) {
+              throw new RateLimitError(getRetryDelay(response.headers.get('Retry-After')));
+            }
+            if (endpoint.startsWith('user.info?') && /not found/i.test(data.comment)) {
+              throw new Error('Codeforces handle not found. Check the spelling and try again.');
+            }
+            throw new Error(response.status >= 500
+              ? 'Codeforces is temporarily unavailable. Try again shortly.'
+              : 'Codeforces could not complete this request. Try again shortly.');
           }
-        }
 
-        // Always verify Codeforces API status === "OK"
-        if (!data || data.status !== 'OK') {
-          throw new Error(formatFriendlyError(data && data.comment));
-        }
-        return data.result;
-      }
-
-      // Sequential rate-limited API caller (~1 request per 2 seconds)
-      async function cfApiCall(endpoint, statusLabel) {
-        const now = Date.now();
-        const elapsed = now - lastNetworkRequestTs;
-        if (lastNetworkRequestTs > 0 && elapsed < API_DELAY_MS) {
-          const waitMs = API_DELAY_MS - elapsed;
-          loadingStatus.textContent = `${statusLabel} (rate-limit pacing...)`;
-          await sleep(waitMs);
-        }
-        loadingStatus.textContent = statusLabel;
-        try {
-          return await fetchJsonWithFallback(CF_API_BASE + endpoint);
+          if (!response.ok) throw new Error('Codeforces returned HTTP ' + response.status + '. Try again shortly.');
+          if (data?.status !== 'OK' || !Object.hasOwn(data, 'result')) {
+            throw new Error('Codeforces returned an unexpected response.');
+          }
+          return data.result;
+        } catch (error) {
+          if (controller.signal.aborted) throw new Error('Codeforces took too long to respond. Try again.');
+          if (error?.name === 'TypeError') {
+            throw new Error('Could not connect to Codeforces. Check your connection and try again.');
+          }
+          throw error;
         } finally {
-          lastNetworkRequestTs = Date.now();
+          clearTimeout(timeout);
         }
       }
 
-      // ===== Problemset Cache (localStorage, 24h TTL, try/catch wrapped) =====
+      async function cfApiCall(endpoint, statusLabel) {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const waitMs = nextNetworkRequestAt - Date.now();
+          if (waitMs > MAX_AUTO_WAIT_MS) throw new RateLimitError(waitMs);
+          if (waitMs > 0) {
+            loadingStatus.textContent = attempt ? 'Waiting to retry Codeforces…' : statusLabel;
+            await sleep(waitMs);
+          }
+
+          loadingStatus.textContent = statusLabel;
+          nextNetworkRequestAt = Date.now() + API_DELAY_MS;
+          try {
+            return await fetchCodeforces(endpoint);
+          } catch (error) {
+            if (!(error instanceof RateLimitError)) throw error;
+            nextNetworkRequestAt = Math.max(nextNetworkRequestAt, Date.now() + error.retryAfter);
+            if (attempt === 1 || error.retryAfter > MAX_AUTO_WAIT_MS) throw error;
+          }
+        }
+      }
+
+      // ===== Problem Catalog Cache =====
+
+      function isCompactProblem(problem) {
+        return problem && Number.isSafeInteger(problem.c) && problem.c > 0 &&
+          typeof problem.i === 'string' && problem.i.length > 0 &&
+          typeof problem.n === 'string' && problem.n.length > 0 &&
+          Number.isInteger(problem.r) && problem.r >= 800 &&
+          Array.isArray(problem.t) && problem.t.every((tag) => typeof tag === 'string' && tag.length > 0) &&
+          Number.isSafeInteger(problem.s) && problem.s >= 0;
+      }
 
       function readProblemsetCache() {
         try {
-          const raw = localStorage.getItem(CACHE_KEY);
-          if (!raw) return null;
-          const parsed = JSON.parse(raw);
-          if (!parsed || !Array.isArray(parsed.items)) return null;
-          if (Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
-          return parsed.items;
+          const cached = JSON.parse(localStorage.getItem(CACHE_KEY));
+          if (!cached || !Number.isFinite(cached.savedAt) || cached.savedAt <= 0) return null;
+          const age = Date.now() - cached.savedAt;
+          if (age < 0 || age > CACHE_MAX_AGE_MS) return null;
+          if (!Array.isArray(cached.items) || !cached.items.length || !cached.items.every(isCompactProblem)) return null;
+          return { items: cached.items, stale: age >= CACHE_TTL_MS };
         } catch {
           return null;
         }
       }
 
-      function writeProblemsetCache(compactItems) {
+      function writeProblemsetCache(items) {
         try {
-          localStorage.setItem(CACHE_KEY, JSON.stringify({
-            savedAt: Date.now(),
-            items: compactItems
-          }));
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), items }));
         } catch {
-          // Ignore storage quota or private-mode errors gracefully
+          // Private-mode or quota failures only affect the cache.
         }
       }
 
       async function getProblemsetProblems() {
         const cached = readProblemsetCache();
-        if (cached) {
-          loadingStatus.textContent = 'Loaded problemset from 24h cache...';
-          return cached;
-        }
+        if (cached && !cached.stale) return cached;
 
-        const result = await cfApiCall('problemset.problems', 'Fetching Codeforces problemset...');
-        const problems = Array.isArray(result.problems) ? result.problems : [];
-        const stats = Array.isArray(result.problemStatistics) ? result.problemStatistics : [];
-
-        // Map solved counts to help prioritize well-tested problems
-        const solvedCountMap = new Map();
-        for (const s of stats) {
-          if (s.contestId && s.index) {
-            solvedCountMap.set(`${s.contestId}-${s.index}`, s.solvedCount || 0);
+        try {
+          const result = await cfApiCall('problemset.problems', 'Fetching the Codeforces problem catalog…');
+          if (!Array.isArray(result?.problems) || !Array.isArray(result?.problemStatistics)) {
+            throw new Error('Codeforces returned an unexpected problem catalog.');
           }
-        }
+          const solvedCounts = new Map();
+          for (const row of result.problemStatistics) {
+            if (Number.isSafeInteger(row?.solvedCount) && row.solvedCount >= 0) {
+              solvedCounts.set(getProblemKey(row), row.solvedCount);
+            }
+          }
 
-        // Compact records so the cached problemset easily fits inside localStorage limits
-        const compact = [];
-        for (const p of problems) {
-          if (!p.contestId || !p.index || typeof p.rating !== 'number') continue;
-          const key = `${p.contestId}-${p.index}`;
-          compact.push({
-            c: p.contestId,
-            i: p.index,
-            n: p.name || '',
-            r: p.rating,
-            t: Array.isArray(p.tags) ? p.tags : [],
-            s: solvedCountMap.get(key) || 0
-          });
+          const items = [];
+          for (const problem of result.problems) {
+            if (!problem) continue;
+            const entry = {
+              c: problem.contestId,
+              i: problem.index,
+              n: problem.name,
+              r: problem.rating,
+              t: problem.tags,
+              s: solvedCounts.get(getProblemKey(problem)) ?? 0
+            };
+            if (isCompactProblem(entry)) items.push(entry);
+          }
+          if (!items.length) throw new Error('The Codeforces catalog contained no rated problems.');
+          writeProblemsetCache(items);
+          return { items, stale: false };
+        } catch (error) {
+          if (cached) return cached;
+          throw error;
         }
-
-        writeProblemsetCache(compact);
-        return compact;
       }
 
       // ===== Core Analysis Logic =====
@@ -1804,13 +1826,14 @@
           : 'Counts represent unique solved problems grouped by Codeforces difficulty rating.';
       }
 
-      function renderRecommendations(recResult) {
+      function renderRecommendations(recResult, stale = false) {
         const { range, recommendations, hasPracticeTags } = recResult;
         targetRangePill.textContent = `Target Rating: ${range.min}–${range.max}`;
         const hasOutsideTarget = recommendations.some((problem) => problem.outsideTarget);
         recommendationNote.textContent = [
           hasPracticeTags ? '' : 'General practice based on rating. Personalization needs a tag with enough judged history and recorded failures.',
-          hasOutsideTarget ? 'The target had too few available problems. Any wider picks are marked below.' : ''
+          hasOutsideTarget ? 'The target had too few available problems. Any wider picks are marked below.' : '',
+          stale ? 'Showing a saved problem catalog because Codeforces could not refresh it.' : ''
         ].filter(Boolean).join(' ');
 
         if (!recommendations.length) {
@@ -1858,6 +1881,7 @@
         shareTextEl.textContent = currentShareText;
         copyBtn.textContent = 'Copy text';
         copyBtn.classList.remove('copied');
+        copyStatus.textContent = '';
       }
 
       // ===== Main Workflow =====
@@ -1869,6 +1893,11 @@
         const handle = handleInput.value.trim();
         if (!handle) {
           showError('Please enter a Codeforces handle.');
+          handleInput.focus();
+          return;
+        }
+        if (/[;\s]/.test(handle)) {
+          showError('Enter a single Codeforces handle.');
           handleInput.focus();
           return;
         }
@@ -1884,67 +1913,79 @@
             `Fetching profile for "${handle}"...`
           );
           const user = Array.isArray(users) && users[0];
-          if (!user) throw new Error('Handle not found');
+          if (!user || typeof user.handle !== 'string' || !user.handle) {
+            throw new Error('Codeforces returned an unexpected profile.');
+          }
 
           // 2. Fetch all user submissions sequentially
           const submissions = await cfApiCall(
             `user.status?handle=${encodeURIComponent(user.handle)}`,
             `Analyzing submissions for "${user.handle}"...`
           );
-
-          // 3. Load full problemset (24h localStorage cache or sequential API call)
-          const problemset = await getProblemsetProblems();
-
-          // Compute metrics & recommendations
-          const analysis = analyzeSubmissions(Array.isArray(submissions) ? submissions : []);
-          const recResult = recommendProblems(
-            problemset,
-            analysis.solvedKeys,
-            analysis.practiceTags,
-            user.rating
-          );
-
-          // Reveal results and render all sections
-          setLoading(false);
-          resultsSection.classList.remove('hidden');
+          if (!Array.isArray(submissions)) throw new Error('Codeforces returned unexpected submission data.');
+          const analysis = analyzeSubmissions(submissions);
 
           renderProfile(user, analysis);
+          // Canvas sizing depends on the results being visible.
+          resultsSection.classList.remove('hidden');
+          loadingSection.classList.add('hidden');
           renderRadarChart(analysis.radarTags);
           renderWeakTagsList(analysis);
           renderDifficultyChart(analysis);
-          renderRecommendations(recResult);
           renderShareCard(user, analysis);
+
+          const range = getTargetRatingRange(user.rating);
+          targetRangePill.textContent = `Target Rating: ${range.min}–${range.max}`;
+          problemsGrid.innerHTML = '';
+          recommendationNote.textContent = 'Loading the Codeforces problem catalog…';
+          try {
+            const { items, stale } = await getProblemsetProblems();
+            renderRecommendations(recommendProblems(items, analysis.solvedKeys, analysis.practiceTags, user.rating), stale);
+          } catch {
+            recommendationNote.textContent = 'The problem catalog is unavailable. You can still review your analysis above. Run Analyze again to retry.';
+          }
         } catch (err) {
+          showError(err?.message || 'Something went wrong while analyzing this handle.');
+        } finally {
           setLoading(false);
-          showError(err && err.message ? err.message : 'Something went wrong while fetching data.');
         }
       }
 
-      // Copy share summary with Clipboard API + textarea fallback
+      async function copyText(text) {
+        if (navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch {
+            // Use the browser's legacy clipboard path if the modern path fails.
+          }
+        }
+        if (typeof document.execCommand !== 'function') return false;
+        const previousFocus = document.activeElement;
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.style.position = 'fixed';
+        field.style.opacity = '0';
+        document.body.appendChild(field);
+        try {
+          field.select();
+          return document.execCommand('copy') === true;
+        } catch {
+          return false;
+        } finally {
+          field.remove();
+          previousFocus?.focus();
+        }
+      }
+
       async function handleCopyShare() {
         if (!currentShareText) return;
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(currentShareText);
-          } else {
-            const ta = document.createElement('textarea');
-            ta.value = currentShareText;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-          }
-          copyBtn.textContent = 'Copied!';
-          copyBtn.classList.add('copied');
-          setTimeout(() => {
-            copyBtn.textContent = 'Copy text';
-            copyBtn.classList.remove('copied');
-          }, 2000);
-        } catch {
-          showError('Could not copy to clipboard automatically.');
-        }
+        const text = currentShareText;
+        const copied = await copyText(text);
+        if (text !== currentShareText) return;
+        copyBtn.textContent = copied ? 'Copied!' : 'Copy text';
+        copyBtn.classList.toggle('copied', copied);
+        copyStatus.textContent = copied ? 'Summary copied.' : 'Could not copy automatically. Select the summary to copy it manually.';
       }
 
       // Bind events (form submit handles both button click and Enter key)
