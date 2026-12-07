@@ -4,6 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Weakness Finder — Codeforces Analytics</title>
+  <meta name="description" content="Review your judged Codeforces submissions, see which tags led to retries, and find unsolved problems near your rating." />
+  <meta name="theme-color" content="#0a0a12" />
+  <link rel="canonical" href="https://wasifibnharun.github.io/codeforces-weakness-finder/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Weakness Finder — Codeforces Analytics" />
+  <meta property="og:description" content="See which Codeforces problems took retries and discover what to practice next." />
+  <meta property="og:url" content="https://wasifibnharun.github.io/codeforces-weakness-finder/" />
+  <meta property="og:image" content="https://wasifibnharun.github.io/codeforces-weakness-finder/assets/social-preview.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Weakness Finder title and a screenshot of a Codeforces practice analysis in the neon dashboard." />
+  <meta name="twitter:card" content="summary_large_image" />
 
   <!-- Google Fonts: Orbitron for headings, JetBrains Mono for data -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -11,7 +23,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet" />
 
   <!-- Chart.js from cdnjs -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" integrity="sha384-bs/nf9FbdNouRbMiFcrcZfLXYPKiPaGVGplVbv7dLGECccEXDW+S3zjqSKR5ZEaD" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 
   <style>
     /* ===== Design Tokens ===== */
@@ -40,7 +52,6 @@
 
     html, body {
       max-width: 100%;
-      overflow-x: hidden;
       background-color: var(--bg);
       color: var(--text);
       font-family: var(--font-mono);
@@ -70,8 +81,8 @@
       z-index: 999;
       background: repeating-linear-gradient(
         0deg,
-        rgba(0, 0, 0, 0.14) 0px,
-        rgba(0, 0, 0, 0.14) 1px,
+        rgba(0, 0, 0, 0.08) 0px,
+        rgba(0, 0, 0, 0.08) 1px,
         transparent 1px,
         transparent 3px
       );
@@ -80,6 +91,22 @@
     a {
       color: var(--cyan);
       text-decoration: none;
+    }
+
+    :is(a, button, input, summary):focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 3px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
 
     /* ===== Layout Container ===== */
@@ -248,21 +275,28 @@
     }
 
     .input-wrap {
-      position: relative;
       flex: 1;
       min-width: 0;
+      text-align: left;
+    }
+
+    .handle-label {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 600;
     }
 
     .handle-input {
       width: 100%;
       padding: 14px 16px;
       font-family: var(--font-mono);
-      font-size: 0.98rem;
+      font-size: 16px;
       color: var(--text);
       background: rgba(10, 12, 24, 0.88);
       border: 1px solid rgba(0, 240, 255, 0.42);
       border-radius: 10px;
-      outline: none;
       box-shadow:
         0 0 12px rgba(0, 240, 255, 0.08),
         inset 0 0 14px rgba(0, 240, 255, 0.04);
@@ -270,7 +304,7 @@
     }
 
     .handle-input::placeholder {
-      color: #5e6889;
+      color: #9ba5c4;
     }
 
     .handle-input:focus {
@@ -295,7 +329,7 @@
       padding: 14px 26px;
       cursor: pointer;
       white-space: nowrap;
-      animation: neonPulse 2.4s ease-in-out infinite;
+      animation: neonPulse 2.4s ease-in-out 2;
       transition: transform 0.18s ease, filter 0.18s ease;
     }
 
@@ -351,7 +385,7 @@
       text-shadow: 0 0 8px rgba(255, 43, 214, 0.6);
     }
 
-    /* ===== Loading Spinner & Skeleton State ===== */
+    /* ===== Loading State ===== */
     .loading-section {
       margin-top: 24px;
       display: flex;
@@ -391,56 +425,6 @@
       color: var(--cyan);
       letter-spacing: 0.06em;
       text-shadow: 0 0 8px rgba(0, 240, 255, 0.5);
-    }
-
-    .skeleton-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 18px;
-    }
-
-    .skeleton-card {
-      background: rgba(15, 17, 32, 0.72);
-      border: 1px solid rgba(0, 240, 255, 0.16);
-      border-radius: var(--radius);
-      padding: 20px;
-      overflow: hidden;
-    }
-
-    .skeleton-line {
-      height: 14px;
-      border-radius: 6px;
-      margin-bottom: 12px;
-      background: linear-gradient(
-        90deg,
-        rgba(0, 240, 255, 0.06) 25%,
-        rgba(0, 240, 255, 0.18) 50%,
-        rgba(255, 43, 214, 0.08) 75%
-      );
-      background-size: 220% 100%;
-      animation: shimmer 1.4s ease-in-out infinite;
-    }
-
-    .skeleton-line.lg { height: 26px; width: 45%; }
-    .skeleton-line.md { width: 72%; }
-    .skeleton-line.sm { width: 38%; }
-    .skeleton-block {
-      height: 190px;
-      border-radius: 10px;
-      margin-top: 8px;
-      background: linear-gradient(
-        90deg,
-        rgba(0, 240, 255, 0.05) 25%,
-        rgba(0, 240, 255, 0.14) 50%,
-        rgba(255, 43, 214, 0.07) 75%
-      );
-      background-size: 220% 100%;
-      animation: shimmer 1.4s ease-in-out infinite;
-    }
-
-    @keyframes shimmer {
-      0% { background-position: 100% 0; }
-      100% { background-position: -100% 0; }
     }
 
     /* ===== Results Wrapper ===== */
@@ -595,6 +579,59 @@
       position: relative;
       width: 100%;
       height: 310px;
+      overflow: hidden;
+    }
+
+    .chart-canvas-wrap canvas {
+      max-width: 100%;
+    }
+
+    .chart-data {
+      margin-top: 12px;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+    }
+
+    .chart-data summary {
+      padding: 8px 0;
+      color: var(--cyan);
+      cursor: pointer;
+    }
+
+    .chart-data table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+    }
+
+    .chart-data :is(th, td) {
+      padding: 7px 4px;
+      border-bottom: 1px solid var(--border-cyan);
+      text-align: left;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+    }
+
+    .chart-data th {
+      color: var(--text);
+    }
+
+    .chart-data td {
+      white-space: nowrap;
+    }
+
+    #radarData th:first-child {
+      width: 42%;
+    }
+
+    #radarData td span {
+      display: inline-block;
+    }
+
+    .metric-note {
+      margin: 0 0 14px;
+      color: var(--text-muted);
+      font-size: 0.82rem;
     }
 
     .empty-state {
@@ -684,16 +721,6 @@
       box-shadow: 0 0 6px rgba(255, 43, 214, 0.8), 0 0 14px rgba(255, 43, 214, 0.45);
     }
 
-    .bar-fill--mid {
-      background: linear-gradient(90deg, #00c4ff, #00f0ff);
-      box-shadow: 0 0 6px rgba(0, 240, 255, 0.8), 0 0 14px rgba(0, 240, 255, 0.45);
-    }
-
-    .bar-fill--good {
-      background: linear-gradient(90deg, #86e82b, #b6ff3c);
-      box-shadow: 0 0 6px rgba(182, 255, 60, 0.8), 0 0 14px rgba(182, 255, 60, 0.45);
-    }
-
     .unexplored-note {
       margin-top: 14px;
       font-size: 0.75rem;
@@ -728,6 +755,10 @@
       display: grid;
       grid-template-columns: 1fr;
       gap: 16px;
+    }
+
+    #recommendationNote:not(:empty) {
+      margin: 0 0 14px;
     }
 
     .problem-card {
@@ -816,6 +847,8 @@
       justify-content: center;
       gap: 6px;
       width: 100%;
+      min-height: 44px;
+      text-align: center;
       padding: 10px 14px;
       font-family: var(--font-display);
       font-size: 0.76rem;
@@ -845,6 +878,12 @@
       align-items: stretch;
     }
 
+    .share-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
     .share-text-box {
       padding: 14px 16px;
       border-radius: 10px;
@@ -865,6 +904,7 @@
       padding: 12px 22px;
       border-radius: 10px;
       cursor: pointer;
+      min-height: 44px;
       color: #ffffff;
       background: rgba(255, 43, 214, 0.16);
       border: 1px solid var(--magenta);
@@ -872,7 +912,6 @@
         0 0 5px rgba(255, 43, 214, 0.45),
         0 0 16px rgba(255, 43, 214, 0.2);
       transition: all 0.2s ease;
-      white-space: nowrap;
     }
 
     .btn-copy:hover {
@@ -902,6 +941,16 @@
       color: var(--text-muted);
     }
 
+    .site-footer a {
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+
+    @media (max-width: 549px) {
+      #radarWrap { display: none; }
+      #radarData td span { display: block; }
+    }
+
     /* ===== Responsive Breakpoints (Mobile First) ===== */
     @media (min-width: 600px) {
       .container {
@@ -910,6 +959,7 @@
 
       .search-form {
         flex-direction: row;
+        align-items: end;
       }
 
       .stats-grid {
@@ -917,12 +967,7 @@
       }
 
       .share-body {
-        flex-direction: row;
-        align-items: center;
-      }
-
-      .share-text-box {
-        flex: 1;
+        align-items: start;
       }
     }
 
@@ -930,10 +975,6 @@
       .charts-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         align-items: start;
-      }
-
-      .skeleton-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
       .problems-grid {
@@ -960,49 +1001,36 @@
     <header class="hero">
       <div class="hero-badge">Codeforces Diagnostic HUD</div>
       <h1 class="hero-title">Weakness Finder</h1>
-      <p class="hero-tagline">Expose your weakest algorithm tags and lock onto 3 targeted Codeforces problems.</p>
+      <p class="hero-tagline">See where your Codeforces practice gets stuck and find problems to try next.</p>
 
       <form id="analyzeForm" class="search-form" novalidate>
         <div class="input-wrap">
+          <label class="handle-label" for="handleInput">Codeforces handle</label>
           <input
             id="handleInput"
             class="handle-input"
             type="text"
-            placeholder="Enter Codeforces handle (e.g. tourist)"
+            placeholder="e.g. tourist"
             autocomplete="off"
+            autocapitalize="off"
             spellcheck="false"
-            aria-label="Codeforces handle"
+            aria-describedby="errorBanner"
             required
           />
         </div>
         <button id="analyzeBtn" class="btn-primary" type="submit">Analyze</button>
       </form>
 
-      <div id="errorBanner" class="error-banner hidden" role="alert" aria-live="polite"></div>
+      <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+      <div id="analysisStatus" class="sr-only" role="status"></div>
+      <noscript><p class="error-banner">Enable JavaScript to look up Codeforces submissions.</p></noscript>
     </header>
 
-    <!-- Loading Spinner + Skeleton State -->
-    <section id="loadingSection" class="loading-section hidden" aria-live="polite">
+    <!-- Loading state -->
+    <section id="loadingSection" class="loading-section hidden" aria-label="Analysis progress">
       <div class="spinner-box">
         <div class="neon-spinner" aria-hidden="true"></div>
-        <div id="loadingStatus" class="loading-status">Initializing scan...</div>
-      </div>
-
-      <div class="skeleton-card">
-        <div class="skeleton-line lg"></div>
-        <div class="skeleton-line md"></div>
-        <div class="skeleton-line sm"></div>
-      </div>
-
-      <div class="skeleton-grid">
-        <div class="skeleton-card">
-          <div class="skeleton-line sm"></div>
-          <div class="skeleton-block"></div>
-        </div>
-        <div class="skeleton-card">
-          <div class="skeleton-line sm"></div>
-          <div class="skeleton-block"></div>
-        </div>
+        <div id="loadingStatus" class="loading-status" role="status"></div>
       </div>
     </section>
 
@@ -1013,7 +1041,7 @@
         <h2 class="section-title">Operative Profile</h2>
         <div class="profile-header">
           <div class="profile-identity">
-            <img id="profileAvatar" class="profile-avatar" src="" alt="User avatar" />
+            <img id="profileAvatar" class="profile-avatar hidden" alt="" referrerpolicy="no-referrer" decoding="async" width="58" height="58" />
             <div class="profile-handle-wrap">
               <a id="profileHandle" class="profile-handle" href="#" target="_blank" rel="noopener noreferrer"></a>
               <div><span id="profileRank" class="rank-badge"></span></div>
@@ -1036,24 +1064,33 @@
             <div id="statSolved" class="stat-value stat-value--lime">0</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">Attempted Unsolved</div>
+            <div class="stat-label">Judged but Unsolved</div>
             <div id="statUnsolved" class="stat-value">0</div>
           </div>
         </div>
+        <p id="profileRetries" class="unexplored-note"></p>
       </section>
 
       <!-- 3. Tag Strength Chart & 4. Difficulty Chart -->
       <div class="charts-grid">
         <!-- 3. Tag Strength -->
-        <section class="card" aria-label="Tag Strength Analysis">
-          <h2 class="section-title">Tag Strength Radar</h2>
+        <section class="card" aria-label="Practice by Tag">
+          <h2 class="section-title">Judged Failures by Tag</h2>
+          <p class="metric-note">The percentages show how often you received a judged failure before your first acceptance, or on a problem you still haven’t solved.</p>
           <div id="radarWrap" class="chart-canvas-wrap">
-            <canvas id="radarChart"></canvas>
+            <canvas id="radarChart" aria-hidden="true"></canvas>
           </div>
-          <div id="radarEmpty" class="empty-state hidden">Not enough tagged attempts to build a radar chart yet.</div>
+          <div id="radarEmpty" class="empty-state hidden"></div>
+          <details id="radarData" class="chart-data hidden">
+            <summary>Tag data</summary>
+            <table aria-label="Judged problems by tag">
+              <thead><tr><th scope="col">Tag</th><th scope="col">Had failures</th><th scope="col">Solved</th></tr></thead>
+              <tbody id="radarRows"></tbody>
+            </table>
+          </details>
 
           <div class="weak-tags-block">
-            <h3 class="sub-heading">5 Weakest Tags (3+ Attempts)</h3>
+            <h3 class="sub-heading">Practice Focus by Tag</h3>
             <div id="weakTagsList" class="weak-list"></div>
             <p id="unexploredNote" class="unexplored-note hidden"></p>
           </div>
@@ -1062,9 +1099,16 @@
         <!-- 4. Difficulty Chart -->
         <section class="card" aria-label="Solved Problems by Difficulty">
           <h2 class="section-title section-title--lime">Difficulty Distribution</h2>
-          <div class="chart-canvas-wrap">
-            <canvas id="difficultyChart"></canvas>
+          <div id="difficultyWrap" class="chart-canvas-wrap">
+            <canvas id="difficultyChart" aria-hidden="true"></canvas>
           </div>
+          <details id="difficultyData" class="chart-data hidden">
+            <summary>Solved counts by rating</summary>
+            <table aria-label="Solved rated problems">
+              <thead><tr><th scope="col">Rating</th><th scope="col">Solved</th></tr></thead>
+              <tbody id="difficultyRows"></tbody>
+            </table>
+          </details>
           <p id="difficultyNote" class="unexplored-note"></p>
         </section>
       </div>
@@ -1072,9 +1116,10 @@
       <!-- 5. Next 3 Problems -->
       <section class="card" aria-label="Recommended Problems">
         <div class="problems-header">
-          <h2 class="section-title section-title--lime">Next 3 Problems</h2>
+          <h2 class="section-title section-title--lime">Practice Recommendations</h2>
           <span id="targetRangePill" class="target-range-pill"></span>
         </div>
+        <p id="recommendationNote" class="unexplored-note" role="status"></p>
         <div id="problemsGrid" class="problems-grid"></div>
       </section>
 
@@ -1083,14 +1128,19 @@
         <h2 class="section-title section-title--magenta">Share Diagnostic</h2>
         <div class="share-body">
           <div id="shareText" class="share-text-box"></div>
-          <button id="copyBtn" class="btn-copy" type="button">Copy text</button>
+          <div class="share-actions">
+            <button id="copyBtn" class="btn-copy" type="button">Copy text</button>
+            <button id="downloadBtn" class="btn-copy" type="button">Download PNG</button>
+          </div>
         </div>
+        <p id="copyStatus" class="unexplored-note" role="status"></p>
       </section>
     </div>
 
     <!-- Footer -->
     <footer class="site-footer">
-      Weakness Finder uses the public Codeforces API and is not affiliated with Codeforces.
+      <a href="https://github.com/wasifibnharun/codeforces-weakness-finder">Source on GitHub</a>
+      · Independent project using the <a href="https://codeforces.com/apiHelp">public Codeforces API</a>.
     </footer>
   </main>
 
@@ -1098,18 +1148,19 @@
     (() => {
       'use strict';
 
-      // =========================================================================
-      // CORS PROXY CONFIGURATION
-      // Direct Codeforces API calls are attempted first; if blocked by CORS,
-      // requests automatically retry through PROXY_URL + encodeURIComponent(url).
-      // =========================================================================
-      const PROXY_URL = 'https://corsproxy.io/?url=';
-
       const CF_API_BASE = 'https://codeforces.com/api/';
-      const API_DELAY_MS = 2100; // Respect ~1 request per 2 seconds rate limit
+      const API_DELAY_MS = 2100;
+      const API_TIMEOUT_MS = 15000;
+      const MAX_AUTO_WAIT_MS = 8000;
       const CACHE_KEY = 'cf_weakness_finder_problemset_v1';
-      const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-      const MIN_ATTEMPTS_FOR_WEAKNESS = 3;
+      const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+      const CACHE_MAX_AGE_MS = 7 * CACHE_TTL_MS;
+      const MIN_JUDGED_PROBLEMS_PER_TAG = 5;
+      const JUDGED_FAILURES = new Set([
+        'PARTIAL', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'WRONG_ANSWER',
+        'TIME_LIMIT_EXCEEDED', 'MEMORY_LIMIT_EXCEEDED', 'IDLENESS_LIMIT_EXCEEDED',
+        'SECURITY_VIOLATED', 'CHALLENGED'
+      ]);
 
       // DOM elements
       const formEl = document.getElementById('analyzeForm');
@@ -1119,6 +1170,7 @@
       const loadingSection = document.getElementById('loadingSection');
       const loadingStatus = document.getElementById('loadingStatus');
       const resultsSection = document.getElementById('resultsSection');
+      const analysisStatus = document.getElementById('analysisStatus');
 
       const profileAvatar = document.getElementById('profileAvatar');
       const profileHandle = document.getElementById('profileHandle');
@@ -1128,22 +1180,33 @@
       const statMaxRating = document.getElementById('statMaxRating');
       const statSolved = document.getElementById('statSolved');
       const statUnsolved = document.getElementById('statUnsolved');
+      const profileRetries = document.getElementById('profileRetries');
 
       const radarWrap = document.getElementById('radarWrap');
       const radarEmpty = document.getElementById('radarEmpty');
+      const radarData = document.getElementById('radarData');
+      const radarRows = document.getElementById('radarRows');
       const weakTagsList = document.getElementById('weakTagsList');
       const unexploredNote = document.getElementById('unexploredNote');
       const difficultyNote = document.getElementById('difficultyNote');
+      const difficultyWrap = document.getElementById('difficultyWrap');
+      const difficultyData = document.getElementById('difficultyData');
+      const difficultyRows = document.getElementById('difficultyRows');
       const targetRangePill = document.getElementById('targetRangePill');
+      const recommendationNote = document.getElementById('recommendationNote');
       const problemsGrid = document.getElementById('problemsGrid');
       const shareTextEl = document.getElementById('shareText');
       const copyBtn = document.getElementById('copyBtn');
+      const copyStatus = document.getElementById('copyStatus');
+      const downloadBtn = document.getElementById('downloadBtn');
+      const narrowCharts = typeof matchMedia === 'function' ? matchMedia('(max-width: 549px)') : null;
 
       let radarChartInstance = null;
       let difficultyChartInstance = null;
       let isAnalyzing = false;
-      let lastNetworkRequestTs = 0;
+      let nextNetworkRequestAt = 0;
       let currentShareText = '';
+      let currentSummary = null;
       const activeCountFrames = new WeakMap();
 
       // ===== Security & Utility Helpers =====
@@ -1165,31 +1228,24 @@
       function setLoading(active, message = '') {
         isAnalyzing = active;
         analyzeBtn.disabled = active;
-        analyzeBtn.textContent = active ? 'Scanning...' : 'Analyze';
+        analyzeBtn.textContent = active ? 'Analyzing…' : 'Analyze';
         loadingSection.classList.toggle('hidden', !active);
         if (message) loadingStatus.textContent = message;
       }
 
       function showError(message) {
-        errorBanner.innerHTML = `<strong>Error:</strong> ${escapeHTML(message)}`;
         errorBanner.classList.remove('hidden');
+        errorBanner.innerHTML = `<strong>Error:</strong> ${escapeHTML(message)}`;
       }
 
       function clearError() {
         errorBanner.textContent = '';
         errorBanner.classList.add('hidden');
+        handleInput.removeAttribute('aria-invalid');
       }
 
-      // Format raw Codeforces API comments into friendly error text
-      function formatFriendlyError(comment) {
-        const raw = String(comment || 'Unknown Codeforces API error');
-        if (/not found/i.test(raw)) {
-          return `Handle not found (${raw})`;
-        }
-        if (/call limit exceeded/i.test(raw)) {
-          return `Codeforces rate limit reached. Please wait a few seconds and retry (${raw})`;
-        }
-        return raw;
+      function prefersReducedMotion() {
+        return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
       }
 
       // Smooth count-up animation for numeric profile stats
@@ -1199,6 +1255,11 @@
 
         if (typeof target !== 'number' || Number.isNaN(target)) {
           el.textContent = String(target);
+          return;
+        }
+
+        if (prefersReducedMotion()) {
+          el.textContent = target.toLocaleString();
           return;
         }
 
@@ -1216,315 +1277,355 @@
         activeCountFrames.set(el, requestAnimationFrame(step));
       }
 
-      // ===== Codeforces API Client with Rate Limiting & CORS Proxy Fallback =====
+      // ===== Direct Codeforces API Client =====
 
-      async function fetchJsonWithFallback(url) {
-        let response;
+      class RateLimitError extends Error {
+        constructor(retryAfter) {
+          super('Codeforces is limiting requests. Wait a moment and try again.');
+          this.retryAfter = retryAfter;
+        }
+      }
+
+      function getRetryDelay(header) {
+        if (!header) return API_DELAY_MS;
+        const delay = /^\d+$/.test(header)
+          ? Number(header) * 1000
+          : Date.parse(header) - Date.now();
+        return Number.isFinite(delay) ? Math.max(API_DELAY_MS, delay) : API_DELAY_MS;
+      }
+
+      async function fetchCodeforces(endpoint) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
         try {
-          response = await fetch(url, { mode: 'cors' });
-        } catch (directErr) {
-          // Direct request likely failed due to CORS or network restriction; retry via proxy
-          if (!PROXY_URL) {
-            throw new Error('Network error contacting Codeforces API and no PROXY_URL is configured.');
-          }
-          const proxiedUrl = PROXY_URL + encodeURIComponent(url);
+          const response = await fetch(CF_API_BASE + endpoint, {
+            mode: 'cors',
+            credentials: 'omit',
+            signal: controller.signal
+          });
+          if (response.status === 429) throw new RateLimitError(getRetryDelay(response.headers.get('Retry-After')));
+
+          let data;
           try {
-            response = await fetch(proxiedUrl);
-          } catch (proxyErr) {
-            throw new Error('Failed to reach Codeforces API directly and via CORS proxy.');
+            data = await response.json();
+          } catch (error) {
+            if (controller.signal.aborted) throw error;
+            const detail = response.ok ? 'an unreadable response' : 'HTTP ' + response.status;
+            throw new Error('Codeforces returned ' + detail + '. Try again shortly.');
           }
-        }
 
-        let data;
-        try {
-          data = await response.json();
-        } catch {
-          // If direct response wasn't parseable JSON (e.g. gateway page), retry once via proxy
-          if (PROXY_URL && !response.url.startsWith(PROXY_URL)) {
-            const proxyRes = await fetch(PROXY_URL + encodeURIComponent(url));
-            data = await proxyRes.json();
-          } else {
-            throw new Error(`Invalid response from Codeforces API (HTTP ${response.status}).`);
+          if (data?.status === 'FAILED') {
+            if (/call limit exceeded/i.test(data.comment)) {
+              throw new RateLimitError(getRetryDelay(response.headers.get('Retry-After')));
+            }
+            if (endpoint.startsWith('user.info?') && /not found/i.test(data.comment)) {
+              throw new Error('Codeforces handle not found. Check the spelling and try again.');
+            }
+            throw new Error(response.status >= 500
+              ? 'Codeforces is temporarily unavailable. Try again shortly.'
+              : 'Codeforces could not complete this request. Try again shortly.');
           }
-        }
 
-        // Always verify Codeforces API status === "OK"
-        if (!data || data.status !== 'OK') {
-          throw new Error(formatFriendlyError(data && data.comment));
-        }
-        return data.result;
-      }
-
-      // Sequential rate-limited API caller (~1 request per 2 seconds)
-      async function cfApiCall(endpoint, statusLabel) {
-        const now = Date.now();
-        const elapsed = now - lastNetworkRequestTs;
-        if (lastNetworkRequestTs > 0 && elapsed < API_DELAY_MS) {
-          const waitMs = API_DELAY_MS - elapsed;
-          loadingStatus.textContent = `${statusLabel} (rate-limit pacing...)`;
-          await sleep(waitMs);
-        }
-        loadingStatus.textContent = statusLabel;
-        try {
-          return await fetchJsonWithFallback(CF_API_BASE + endpoint);
+          if (!response.ok) throw new Error('Codeforces returned HTTP ' + response.status + '. Try again shortly.');
+          if (data?.status !== 'OK' || !Object.hasOwn(data, 'result')) {
+            throw new Error('Codeforces returned an unexpected response.');
+          }
+          return data.result;
+        } catch (error) {
+          if (controller.signal.aborted) throw new Error('Codeforces took too long to respond. Try again.');
+          if (error?.name === 'TypeError') {
+            throw new Error('Could not connect to Codeforces. Check your connection and try again.');
+          }
+          throw error;
         } finally {
-          lastNetworkRequestTs = Date.now();
+          clearTimeout(timeout);
         }
       }
 
-      // ===== Problemset Cache (localStorage, 24h TTL, try/catch wrapped) =====
+      async function cfApiCall(endpoint, statusLabel) {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const waitMs = nextNetworkRequestAt - Date.now();
+          if (waitMs > MAX_AUTO_WAIT_MS) throw new RateLimitError(waitMs);
+          if (waitMs > 0) {
+            loadingStatus.textContent = attempt ? 'Waiting to retry Codeforces…' : statusLabel;
+            await sleep(waitMs);
+          }
+
+          loadingStatus.textContent = statusLabel;
+          nextNetworkRequestAt = Date.now() + API_DELAY_MS;
+          try {
+            return await fetchCodeforces(endpoint);
+          } catch (error) {
+            if (!(error instanceof RateLimitError)) throw error;
+            nextNetworkRequestAt = Math.max(nextNetworkRequestAt, Date.now() + error.retryAfter);
+            if (attempt === 1 || error.retryAfter > MAX_AUTO_WAIT_MS) throw error;
+          }
+        }
+      }
+
+      // ===== Problem Catalog Cache =====
+
+      function isCompactProblem(problem) {
+        return problem && Number.isSafeInteger(problem.c) && problem.c > 0 &&
+          typeof problem.i === 'string' && problem.i.length > 0 &&
+          typeof problem.n === 'string' && problem.n.length > 0 &&
+          Number.isInteger(problem.r) && problem.r >= 800 &&
+          Array.isArray(problem.t) && problem.t.every((tag) => typeof tag === 'string' && tag.length > 0) &&
+          Number.isSafeInteger(problem.s) && problem.s >= 0;
+      }
 
       function readProblemsetCache() {
         try {
-          const raw = localStorage.getItem(CACHE_KEY);
-          if (!raw) return null;
-          const parsed = JSON.parse(raw);
-          if (!parsed || !Array.isArray(parsed.items)) return null;
-          if (Date.now() - parsed.savedAt > CACHE_TTL_MS) return null;
-          return parsed.items;
+          const cached = JSON.parse(localStorage.getItem(CACHE_KEY));
+          if (!cached || !Number.isFinite(cached.savedAt) || cached.savedAt <= 0) return null;
+          const age = Date.now() - cached.savedAt;
+          if (age < 0 || age > CACHE_MAX_AGE_MS) return null;
+          if (!Array.isArray(cached.items) || !cached.items.length || !cached.items.every(isCompactProblem)) return null;
+          return { items: cached.items, stale: age >= CACHE_TTL_MS };
         } catch {
           return null;
         }
       }
 
-      function writeProblemsetCache(compactItems) {
+      function writeProblemsetCache(items) {
         try {
-          localStorage.setItem(CACHE_KEY, JSON.stringify({
-            savedAt: Date.now(),
-            items: compactItems
-          }));
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: Date.now(), items }));
         } catch {
-          // Ignore storage quota or private-mode errors gracefully
+          // Private-mode or quota failures only affect the cache.
         }
       }
 
       async function getProblemsetProblems() {
         const cached = readProblemsetCache();
-        if (cached) {
-          loadingStatus.textContent = 'Loaded problemset from 24h cache...';
-          return cached;
-        }
+        if (cached && !cached.stale) return cached;
 
-        const result = await cfApiCall('problemset.problems', 'Fetching Codeforces problemset...');
-        const problems = Array.isArray(result.problems) ? result.problems : [];
-        const stats = Array.isArray(result.problemStatistics) ? result.problemStatistics : [];
-
-        // Map solved counts to help prioritize well-tested problems
-        const solvedCountMap = new Map();
-        for (const s of stats) {
-          if (s.contestId && s.index) {
-            solvedCountMap.set(`${s.contestId}-${s.index}`, s.solvedCount || 0);
+        try {
+          const result = await cfApiCall('problemset.problems', 'Fetching the Codeforces problem catalog…');
+          if (!Array.isArray(result?.problems) || !Array.isArray(result?.problemStatistics)) {
+            throw new Error('Codeforces returned an unexpected problem catalog.');
           }
-        }
+          const solvedCounts = new Map();
+          for (const row of result.problemStatistics) {
+            if (Number.isSafeInteger(row?.solvedCount) && row.solvedCount >= 0) {
+              solvedCounts.set(getProblemKey(row), row.solvedCount);
+            }
+          }
 
-        // Compact records so the cached problemset easily fits inside localStorage limits
-        const compact = [];
-        for (const p of problems) {
-          if (!p.contestId || !p.index || typeof p.rating !== 'number') continue;
-          const key = `${p.contestId}-${p.index}`;
-          compact.push({
-            c: p.contestId,
-            i: p.index,
-            n: p.name || '',
-            r: p.rating,
-            t: Array.isArray(p.tags) ? p.tags : [],
-            s: solvedCountMap.get(key) || 0
-          });
+          const items = [];
+          for (const problem of result.problems) {
+            if (!problem) continue;
+            const entry = {
+              c: problem.contestId,
+              i: problem.index,
+              n: problem.name,
+              r: problem.rating,
+              t: problem.tags,
+              s: solvedCounts.get(getProblemKey(problem)) ?? 0
+            };
+            if (isCompactProblem(entry)) items.push(entry);
+          }
+          if (!items.length) throw new Error('The Codeforces catalog contained no rated problems.');
+          writeProblemsetCache(items);
+          return { items, stale: false };
+        } catch (error) {
+          if (cached) return cached;
+          throw error;
         }
-
-        writeProblemsetCache(compact);
-        return compact;
       }
 
       // ===== Core Analysis Logic =====
 
-      function getProblemKey(problem) {
-        if (problem.contestId && problem.index) {
-          return `${problem.contestId}-${problem.index}`;
+      function getProblemKey(problem, submissionContestId) {
+        const contestId = problem.contestId || submissionContestId;
+        if (contestId && problem.index) return [contestId, problem.index].join('-');
+        return [problem.problemsetName || 'other', problem.index || '', problem.name || ''].join('-');
+      }
+
+      function compareSubmissionOrder(a, b) {
+        // Codeforces returns user.status in decreasing submission ID order.
+        if (Number.isSafeInteger(a.id) && Number.isSafeInteger(b.id)) return a.id - b.id;
+        if (Number.isFinite(a.time) && Number.isFinite(b.time) && a.time !== b.time) {
+          return a.time - b.time;
         }
-        return `${problem.problemsetName || 'other'}-${problem.index || ''}-${problem.name || ''}`;
+        return b.position - a.position;
       }
 
       function analyzeSubmissions(submissions) {
         const problemMap = new Map();
+        const seenSubmissionIds = new Set();
 
-        // Group submissions into unique problems; solved if any verdict === "OK"
-        for (const sub of submissions) {
+        for (const [position, sub] of submissions.entries()) {
           if (!sub || !sub.problem) continue;
-          const key = getProblemKey(sub.problem);
-          let entry = problemMap.get(key);
-          if (!entry) {
-            entry = {
-              key,
-              problem: sub.problem,
-              solved: false
-            };
-            problemMap.set(key, entry);
+          const accepted = sub.verdict === 'OK';
+          if (!accepted && !JUDGED_FAILURES.has(sub.verdict)) continue;
+          if (Number.isSafeInteger(sub.id)) {
+            if (seenSubmissionIds.has(sub.id)) continue;
+            seenSubmissionIds.add(sub.id);
           }
-          if (sub.verdict === 'OK') {
-            entry.solved = true;
+
+          const key = getProblemKey(sub.problem, sub.contestId);
+          if (!problemMap.has(key)) {
+            problemMap.set(key, { rating: null, tags: new Set(), firstAccepted: null, failures: [] });
           }
-          // Preserve rating/tags if an earlier submission lacked them
-          if (typeof entry.problem.rating !== 'number' && typeof sub.problem.rating === 'number') {
-            entry.problem = sub.problem;
+          const entry = problemMap.get(key);
+          const order = { id: sub.id, time: sub.creationTimeSeconds, position };
+          if (accepted) {
+            if (!entry.firstAccepted || compareSubmissionOrder(order, entry.firstAccepted) < 0) {
+              entry.firstAccepted = order;
+            }
+          } else {
+            entry.failures.push(order);
+          }
+          if (entry.rating === null && Number.isFinite(sub.problem.rating)) {
+            entry.rating = sub.problem.rating;
+          }
+          if (Array.isArray(sub.problem.tags)) {
+            for (const tag of sub.problem.tags) {
+              if (typeof tag === 'string' && tag && tag !== '*special') entry.tags.add(tag);
+            }
           }
         }
 
         const solvedKeys = new Set();
-        let totalSolved = 0;
         let totalAttemptedUnsolved = 0;
+        let totalSolvedAfterFailures = 0;
+        let totalFailuresBeforeAcceptance = 0;
         let unratedSolvedCount = 0;
 
-        // Difficulty buckets: 800, 900, ..., 2300, 2400+
         const bucketLabels = [];
         for (let r = 800; r <= 2300; r += 100) bucketLabels.push(String(r));
         bucketLabels.push('2400+');
-        const difficultyCounts = Object.fromEntries(bucketLabels.map((b) => [b, 0]));
-
-        // Per-tag stats
+        const difficultyCounts = Object.fromEntries(bucketLabels.map((bucket) => [bucket, 0]));
         const tagAcc = new Map();
 
-        for (const entry of problemMap.values()) {
-          const p = entry.problem;
-          const tags = Array.isArray(p.tags) ? p.tags : [];
+        for (const [key, { firstAccepted, failures, rating, tags }] of problemMap) {
+          const solved = firstAccepted !== null;
+          const failuresBeforeAcceptance = solved
+            ? failures.filter((failure) => compareSubmissionOrder(failure, firstAccepted) < 0).length
+            : 0;
+          const solvedAfterFailures = failuresBeforeAcceptance > 0;
 
-          if (entry.solved) {
-            solvedKeys.add(entry.key);
-            totalSolved += 1;
-
-            if (typeof p.rating === 'number') {
-              const clamped = Math.max(800, Math.round(p.rating / 100) * 100);
-              const bucket = clamped >= 2400 ? '2400+' : String(clamped);
-              difficultyCounts[bucket] = (difficultyCounts[bucket] || 0) + 1;
-            } else {
+          if (solved) {
+            solvedKeys.add(key);
+            totalSolvedAfterFailures += Number(solvedAfterFailures);
+            totalFailuresBeforeAcceptance += failuresBeforeAcceptance;
+            if (rating === null) {
               unratedSolvedCount += 1;
+            } else {
+              const rounded = Math.max(800, Math.round(rating / 100) * 100);
+              const bucket = rounded >= 2400 ? '2400+' : String(rounded);
+              difficultyCounts[bucket] += 1;
             }
           } else {
             totalAttemptedUnsolved += 1;
           }
 
           for (const tag of tags) {
-            let t = tagAcc.get(tag);
-            if (!t) {
-              t = { tag, solved: 0, attempted: 0, ratingSum: 0, ratedSolved: 0 };
-              tagAcc.set(tag, t);
+            if (!tagAcc.has(tag)) {
+              tagAcc.set(tag, { tag, judged: 0, solved: 0, solvedAfterFailures: 0, failuresBeforeAcceptance: 0 });
             }
-            t.attempted += 1;
-            if (entry.solved) {
-              t.solved += 1;
-              if (typeof p.rating === 'number') {
-                t.ratingSum += p.rating;
-                t.ratedSolved += 1;
-              }
-            }
+            const stats = tagAcc.get(tag);
+            stats.judged += 1;
+            stats.solved += Number(solved);
+            stats.solvedAfterFailures += Number(solvedAfterFailures);
+            stats.failuresBeforeAcceptance += failuresBeforeAcceptance;
           }
         }
 
-        const allTags = Array.from(tagAcc.values()).map((t) => {
-          const solveRate = t.attempted > 0 ? t.solved / t.attempted : 0;
-          const avgRating = t.ratedSolved > 0 ? Math.round(t.ratingSum / t.ratedSolved) : null;
-          const unexplored = t.attempted < MIN_ATTEMPTS_FOR_WEAKNESS;
+        const allTags = Array.from(tagAcc.values(), (stats) => {
+          const unsolved = stats.judged - stats.solved;
+          const withFailures = stats.solvedAfterFailures + unsolved;
           return {
-            tag: t.tag,
-            solved: t.solved,
-            attempted: t.attempted,
-            solveRate,
-            avgRating,
-            unexplored,
-            weaknessScore: unexplored ? null : 1 - solveRate
+            ...stats,
+            unsolved,
+            withFailures,
+            completionRate: stats.solved / stats.judged,
+            failureRate: withFailures / stats.judged,
+            hasEnoughHistory: stats.judged >= MIN_JUDGED_PROBLEMS_PER_TAG
           };
         });
-
-        // Weakest explored tags (3+ attempts): lowest solve rate first, then more attempts
-        const exploredTags = allTags
-          .filter((t) => !t.unexplored)
-          .sort((a, b) =>
-            a.solveRate - b.solveRate ||
-            b.attempted - a.attempted ||
-            (a.avgRating ?? 9999) - (b.avgRating ?? 9999)
-          );
-
-        const unexploredTags = allTags.filter((t) => t.unexplored);
-
-        // Top 8 to 10 most-attempted tags for the radar chart
-        const radarTags = [...allTags]
-          .sort((a, b) => b.attempted - a.attempted || b.solved - a.solved)
-          .slice(0, 10);
+        const exploredTags = allTags.filter((tag) => tag.hasEnoughHistory);
+        const practiceTags = exploredTags
+          .filter((tag) => tag.withFailures > 0)
+          .sort((a, b) => b.failureRate - a.failureRate || b.judged - a.judged || a.tag.localeCompare(b.tag));
+        const unexploredTags = allTags.filter((tag) => !tag.hasEnoughHistory);
+        const radarTags = [...exploredTags]
+          .sort((a, b) => b.judged - a.judged || a.tag.localeCompare(b.tag))
+          .slice(0, 8);
 
         return {
           solvedKeys,
-          totalSolved,
+          totalSolved: solvedKeys.size,
           totalAttemptedUnsolved,
+          totalSolvedAfterFailures,
+          totalFailuresBeforeAcceptance,
           unratedSolvedCount,
           bucketLabels,
           difficultyCounts,
           exploredTags,
+          practiceTags,
           unexploredTags,
           radarTags
         };
       }
 
-      // Compute target rating window: (rating + 100..200) rounded to nearest 100, or 800..1000 if unrated
+      // Aim one to two rating steps above the current rating, with an unrated default.
       function getTargetRatingRange(userRating) {
-        if (typeof userRating !== 'number') {
-          return { min: 800, max: 1000 };
-        }
+        if (!Number.isFinite(userRating)) return { min: 800, max: 1000 };
         const min = Math.max(800, Math.round((userRating + 100) / 100) * 100);
         const max = Math.max(min + 100, Math.round((userRating + 200) / 100) * 100);
         return { min, max };
       }
 
-      // Recommend 3 unsolved problems from weakest tags, preferring distinct tags
-      function recommendProblems(problemset, solvedKeys, exploredTags, userRating) {
+      function recommendProblems(problemset, solvedKeys, practiceTags, userRating) {
         const range = getTargetRatingRange(userRating);
-        const fallbackTags = ['dp', 'graphs', 'greedy', 'binary search', 'implementation', 'math'];
-        const rankedTags = [
-          ...exploredTags.map((t) => t.tag),
-          ...fallbackTags.filter((ft) => !exploredTags.some((et) => et.tag === ft))
-        ];
-
+        const rankedTags = practiceTags.map((entry) => entry.tag);
+        const keyFor = (problem) => [problem.c, problem.i].join('-');
         const unsolvedPool = problemset
-          .filter((p) => !solvedKeys.has(`${p.c}-${p.i}`) && !p.t.includes('*special'))
+          .filter((p) => !solvedKeys.has(keyFor(p)) && !p.t.includes('*special'))
           .sort((a, b) => b.s - a.s);
 
         const picked = [];
         const pickedKeys = new Set();
         const usedTargetTags = new Set();
 
-        function pickFromRange(minR, maxR, enforceDistinctTag) {
-          const inRange = unsolvedPool.filter((p) => p.r >= minR && p.r <= maxR);
+        function pick(problem, targetTag = null) {
+          if (picked.length >= 3 || !problem) return;
+          const key = keyFor(problem);
+          if (pickedKeys.has(key)) return;
+          pickedKeys.add(key);
+          if (targetTag) usedTargetTags.add(targetTag);
+          picked.push({
+            ...problem,
+            targetTag,
+            outsideTarget: problem.r < range.min || problem.r > range.max
+          });
+        }
 
+        // Fill the target window first, then widen one rating step at a time.
+        for (let expand = 0; expand <= 600 && picked.length < 3; expand += 100) {
+          const candidates = unsolvedPool.filter((p) =>
+            p.r >= Math.max(800, range.min - expand) && p.r <= range.max + expand &&
+            !pickedKeys.has(keyFor(p))
+          );
           for (const tag of rankedTags) {
-            if (picked.length >= 3) return;
-            if (enforceDistinctTag && usedTargetTags.has(tag)) continue;
-
-            for (const p of inRange) {
-              if (picked.length >= 3) return;
-              const key = `${p.c}-${p.i}`;
-              if (pickedKeys.has(key)) continue;
-              if (!p.t.includes(tag)) continue;
-
-              picked.push({ ...p, targetTag: tag });
-              pickedKeys.add(key);
-              usedTargetTags.add(tag);
-              if (enforceDistinctTag) break;
+            if (picked.length >= 3) break;
+            if (!usedTargetTags.has(tag)) {
+              pick(candidates.find((p) => p.t.includes(tag) && !pickedKeys.has(keyFor(p))), tag);
             }
           }
-        }
-
-        // Pass 1: Strict target range, 1 problem per distinct weak tag
-        pickFromRange(range.min, range.max, true);
-        // Pass 2: Strict target range, allow repeated weak tag if needed
-        if (picked.length < 3) pickFromRange(range.min, range.max, false);
-        // Pass 3: Gently widen rating range (e.g. for 3400+ grandmasters)
-        for (let expand = 100; expand <= 600 && picked.length < 3; expand += 100) {
-          pickFromRange(Math.max(800, range.min - expand), range.max + expand, true);
-          if (picked.length < 3) {
-            pickFromRange(Math.max(800, range.min - expand), range.max + expand, false);
+          for (const p of candidates) {
+            if (picked.length >= 3) break;
+            const tag = rankedTags.find((tag) => p.t.includes(tag));
+            if (tag) pick(p, tag);
+          }
+          for (const p of candidates) {
+            if (picked.length >= 3) break;
+            pick(p);
           }
         }
 
-        return { range, recommendations: picked };
+        return { range, recommendations: picked, hasPracticeTags: rankedTags.length > 0 };
       }
 
       // ===== Rendering Helpers =====
@@ -1546,11 +1647,11 @@
         const rank = user.rank ? String(user.rank) : 'unrated';
         const rankClass = getRankClass(rank);
 
-        // Safe HTTPS avatar URL fallback
-        const avatarUrl = user.titlePhoto && /^https?:\/\//i.test(user.titlePhoto)
-          ? user.titlePhoto
-          : '';
-        profileAvatar.src = avatarUrl;
+        const avatarUrl = typeof user.titlePhoto === 'string' &&
+          /^https:\/\/(?:codeforces\.com|userpic\.codeforces\.(?:org|com))\//i.test(user.titlePhoto)
+          ? user.titlePhoto : '';
+        if (avatarUrl) profileAvatar.src = avatarUrl;
+        else profileAvatar.removeAttribute('src');
         profileAvatar.classList.toggle('hidden', !avatarUrl);
 
         profileHandle.href = `https://codeforces.com/profile/${encodeURIComponent(handle)}`;
@@ -1572,6 +1673,7 @@
         animateCountUp(statMaxRating, typeof user.maxRating === 'number' ? user.maxRating : 'Unrated');
         animateCountUp(statSolved, analysis.totalSolved);
         animateCountUp(statUnsolved, analysis.totalAttemptedUnsolved);
+        profileRetries.textContent = `${analysis.totalSolvedAfterFailures} solved after a judged failure · ${analysis.totalFailuresBeforeAcceptance} failed submissions before first acceptance`;
       }
 
       function renderRadarChart(radarTags) {
@@ -1580,9 +1682,22 @@
           radarChartInstance = null;
         }
 
-        if (!radarTags.length || typeof Chart === 'undefined') {
+        const canShowChart = radarTags.length >= 3 && typeof Chart !== 'undefined';
+        radarData.classList.toggle('hidden', radarTags.length === 0);
+        radarData.open = narrowCharts?.matches || !canShowChart;
+        radarRows.innerHTML = radarTags.map((tag) => `
+          <tr>
+            <th scope="row">${escapeHTML(tag.tag)}</th>
+            <td>${tag.withFailures}/${tag.judged} <span>(${Math.round(tag.failureRate * 100)}%)</span></td>
+            <td>${tag.solved}/${tag.judged}</td>
+          </tr>`).join('');
+
+        if (!canShowChart) {
           radarWrap.classList.add('hidden');
           radarEmpty.classList.remove('hidden');
+          radarEmpty.textContent = radarTags.length < 3
+            ? `The radar needs at least three tags with ${MIN_JUDGED_PROBLEMS_PER_TAG} judged problems each.`
+            : 'The radar chart is unavailable. The tag data is below.';
           return;
         }
 
@@ -1593,10 +1708,13 @@
         radarChartInstance = new Chart(ctx, {
           type: 'radar',
           data: {
-            labels: radarTags.map((t) => t.tag),
+            labels: radarTags.map(({ tag }) => {
+              const split = tag.lastIndexOf(' ', 15);
+              return tag.length > 16 && split > 0 ? [tag.slice(0, split), tag.slice(split + 1)] : tag;
+            }),
             datasets: [{
-              label: 'Solve Rate (%)',
-              data: radarTags.map((t) => Math.round(t.solveRate * 100)),
+              label: 'Problems with judged failures (%)',
+              data: radarTags.map((t) => Math.round(t.failureRate * 100)),
               backgroundColor: 'rgba(0, 240, 255, 0.18)',
               borderColor: '#00f0ff',
               borderWidth: 2,
@@ -1611,7 +1729,7 @@
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            animation: { duration: 900 },
+            animation: prefersReducedMotion() ? false : { duration: 550 },
             scales: {
               r: {
                 min: 0,
@@ -1642,9 +1760,12 @@
                 callbacks: {
                   label: (ctxItem) => {
                     const item = radarTags[ctxItem.dataIndex];
-                    const avgText = item.avgRating ? ` · avg ${item.avgRating}` : '';
-                    return ` ${Math.round(item.solveRate * 100)}% (${item.solved}/${item.attempted}${avgText})`;
-                  }
+                    return [
+                      `${item.withFailures}/${item.judged} had judged failures`,
+                      `${item.solved}/${item.judged} eventually solved`
+                    ];
+                  },
+                  title: (items) => radarTags[items[0].dataIndex].tag
                 }
               }
             }
@@ -1652,28 +1773,29 @@
         });
       }
 
-      function renderWeakTagsList(exploredTags, unexploredTags) {
-        const weakestFive = exploredTags.slice(0, 5);
+      function renderWeakTagsList({ exploredTags, practiceTags, unexploredTags }) {
+        const focusTags = practiceTags.slice(0, 5);
 
-        if (!weakestFive.length) {
-          weakTagsList.innerHTML = `<div class="empty-state">No tags have ${MIN_ATTEMPTS_FOR_WEAKNESS}+ attempts yet. Tags with fewer than ${MIN_ATTEMPTS_FOR_WEAKNESS} attempts are treated as unexplored.</div>`;
+        if (!focusTags.length) {
+          const message = exploredTags.length
+            ? 'Your tags with enough history have no judged failures to highlight.'
+            : `A tag needs ${MIN_JUDGED_PROBLEMS_PER_TAG} distinct judged problems before it can become a practice focus.`;
+          weakTagsList.innerHTML = `<div class="empty-state">${message}</div>`;
         } else {
-          weakTagsList.innerHTML = weakestFive.map((item) => {
-            const pct = Math.round(item.solveRate * 100);
-            const barClass = pct < 45 ? 'bar-fill--critical' : pct < 75 ? 'bar-fill--mid' : 'bar-fill--good';
-            const avgLabel = item.avgRating ? `avg ${item.avgRating}` : 'avg —';
-
+          weakTagsList.innerHTML = focusTags.map((item) => {
+            const pct = Math.round(item.failureRate * 100);
             return `
               <div class="weak-row">
                 <div class="weak-row-top">
                   <span class="weak-tag-name">${escapeHTML(item.tag)}</span>
                   <span class="weak-tag-meta">
-                    <span class="weak-tag-rate">${pct}%</span>
-                    · ${item.solved}/${item.attempted} solved · ${escapeHTML(avgLabel)}
+                    <span class="weak-tag-rate">${pct}% had judged failures</span>
+                    · ${item.withFailures}/${item.judged} problems
                   </span>
                 </div>
-                <div class="bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
-                  <div class="bar-fill ${barClass}" data-target-width="${pct}"></div>
+                <p class="weak-tag-meta">${item.solved}/${item.judged} eventually solved · ${item.solvedAfterFailures} solved after failure · ${item.unsolved} still unsolved</p>
+                <div class="bar-track" aria-hidden="true">
+                  <div class="bar-fill bar-fill--critical" data-target-width="${pct}"></div>
                 </div>
               </div>
             `;
@@ -1692,7 +1814,7 @@
         if (unexploredTags.length > 0) {
           const preview = unexploredTags.slice(0, 6).map((t) => t.tag).join(', ');
           const suffix = unexploredTags.length > 6 ? `, +${unexploredTags.length - 6} more` : '';
-          unexploredNote.textContent = `Unexplored (<${MIN_ATTEMPTS_FOR_WEAKNESS} attempts): ${preview}${suffix}`;
+          unexploredNote.textContent = `Fewer than ${MIN_JUDGED_PROBLEMS_PER_TAG} judged problems: ${preview}${suffix}`;
           unexploredNote.classList.remove('hidden');
         } else {
           unexploredNote.classList.add('hidden');
@@ -1704,10 +1826,25 @@
           difficultyChartInstance.destroy();
           difficultyChartInstance = null;
         }
-        if (typeof Chart === 'undefined') return;
-
         const labels = analysis.bucketLabels;
         const values = labels.map((b) => analysis.difficultyCounts[b] || 0);
+        const ratedSolves = analysis.totalSolved - analysis.unratedSolvedCount;
+        const hasChart = ratedSolves > 0 && typeof Chart !== 'undefined';
+        difficultyWrap.classList.toggle('hidden', !hasChart);
+        difficultyData.classList.toggle('hidden', ratedSolves === 0);
+        difficultyData.open = !hasChart;
+        difficultyRows.innerHTML = labels.filter((bucket) => analysis.difficultyCounts[bucket] > 0)
+          .map((bucket) => `<tr><th scope="row">${bucket}</th><td>${analysis.difficultyCounts[bucket]}</td></tr>`).join('');
+        if (ratedSolves === 0) {
+          difficultyNote.textContent = analysis.unratedSolvedCount
+            ? `All ${analysis.unratedSolvedCount} solved problems were unrated.`
+            : 'No solved problems to chart yet.';
+          return;
+        }
+        difficultyNote.textContent = analysis.unratedSolvedCount
+          ? `${analysis.unratedSolvedCount} solved problems had no official difficulty rating.`
+          : 'Counts show unique accepted problems grouped by difficulty.';
+        if (!hasChart) return;
 
         // Cyberpunk color progression across rating buckets
         const barColors = labels.map((_, idx) => {
@@ -1740,7 +1877,7 @@
           options: {
             responsive: true,
             maintainAspectRatio: false,
-            animation: { duration: 950 },
+            animation: prefersReducedMotion() ? false : { duration: 550 },
             scales: {
               x: {
                 grid: { display: false },
@@ -1778,14 +1915,17 @@
           }
         });
 
-        difficultyNote.textContent = analysis.unratedSolvedCount > 0
-          ? `Note: ${analysis.unratedSolvedCount} solved problem(s) have no official rating and are excluded from buckets.`
-          : 'Counts represent unique solved problems grouped by Codeforces difficulty rating.';
       }
 
-      function renderRecommendations(recResult) {
-        const { range, recommendations } = recResult;
+      function renderRecommendations(recResult, stale = false) {
+        const { range, recommendations, hasPracticeTags } = recResult;
         targetRangePill.textContent = `Target Rating: ${range.min}–${range.max}`;
+        const hasOutsideTarget = recommendations.some((problem) => problem.outsideTarget);
+        recommendationNote.textContent = [
+          hasPracticeTags ? '' : 'General practice based on rating. Personalization needs a tag with enough judged history and recorded failures.',
+          hasOutsideTarget ? 'The target had too few available problems. Any wider picks are marked below.' : '',
+          stale ? 'Showing a saved problem catalog because Codeforces could not refresh it.' : ''
+        ].filter(Boolean).join(' ');
 
         if (!recommendations.length) {
           problemsGrid.innerHTML = '<div class="empty-state">No matching unsolved problems found right now.</div>';
@@ -1807,6 +1947,9 @@
                   <span class="problem-rating">${escapeHTML(p.r)}</span>
                 </div>
                 <h3 class="problem-name" style="margin-top: 8px;">${escapeHTML(p.n)}</h3>
+                <p class="weak-tag-meta">
+                  ${p.targetTag ? `Practice focus: ${escapeHTML(p.targetTag)}` : 'General practice'}${p.outsideTarget ? ' · Outside target' : ''}
+                </p>
                 <div class="problem-tags" style="margin-top: 12px;">${tagsHtml}</div>
               </div>
               <a class="btn-open" href="${safeUrl}" target="_blank" rel="noopener noreferrer">
@@ -1818,19 +1961,26 @@
       }
 
       function renderShareCard(user, analysis) {
-        const ratingText = typeof user.rating === 'number' ? String(user.rating) : 'Unrated';
-        const weakest = analysis.exploredTags[0];
+        const ratingText = Number.isFinite(user.rating) ? String(user.rating) : 'Unrated';
+        const focus = analysis.practiceTags[0];
+        currentSummary = {
+          handle: user.handle,
+          rating: ratingText,
+          solved: analysis.totalSolved,
+          retried: analysis.totalSolvedAfterFailures,
+          unsolved: analysis.totalAttemptedUnsolved,
+          focus
+        };
 
-        if (weakest) {
-          const pct = Math.round(weakest.solveRate * 100);
-          currentShareText = `My weakest tag: ${weakest.tag} (${pct}% solve rate). Rating: ${ratingText}. Solved: ${analysis.totalSolved}.`;
-        } else {
-          currentShareText = `My weakest tag: None yet (<${MIN_ATTEMPTS_FOR_WEAKNESS} attempts per tag). Rating: ${ratingText}. Solved: ${analysis.totalSolved}.`;
-        }
+        const focusText = focus
+          ? `Practice focus: ${focus.tag}. ${focus.withFailures}/${focus.judged} judged problems had failures before acceptance or are still unsolved. Eventually solved: ${focus.solved}/${focus.judged}.`
+          : 'No practice focus from judged history yet.';
+        currentShareText = `My Codeforces practice: ${analysis.totalSolved} solved (${analysis.totalSolvedAfterFailures} after failure). Rating: ${ratingText}. ${focusText}`;
 
         shareTextEl.textContent = currentShareText;
         copyBtn.textContent = 'Copy text';
         copyBtn.classList.remove('copied');
+        copyStatus.textContent = '';
       }
 
       // ===== Main Workflow =====
@@ -1839,90 +1989,183 @@
         event.preventDefault();
         if (isAnalyzing) return;
 
+        clearError();
         const handle = handleInput.value.trim();
         if (!handle) {
           showError('Please enter a Codeforces handle.');
+          handleInput.setAttribute('aria-invalid', 'true');
+          handleInput.focus();
+          return;
+        }
+        if (/[;\s]/.test(handle)) {
+          showError('Enter a single Codeforces handle.');
+          handleInput.setAttribute('aria-invalid', 'true');
           handleInput.focus();
           return;
         }
 
-        clearError();
+        analysisStatus.textContent = '';
         resultsSection.classList.add('hidden');
-        setLoading(true, 'Connecting to Codeforces API...');
+        setLoading(true, 'Connecting to Codeforces…');
 
         try {
           // 1. Fetch profile info first to fail fast on invalid handles
           const users = await cfApiCall(
             `user.info?handles=${encodeURIComponent(handle)}`,
-            `Fetching profile for "${handle}"...`
+            `Loading the profile for ${handle}…`
           );
           const user = Array.isArray(users) && users[0];
-          if (!user) throw new Error('Handle not found');
+          if (!user || typeof user.handle !== 'string' || !user.handle) {
+            throw new Error('Codeforces returned an unexpected profile.');
+          }
 
           // 2. Fetch all user submissions sequentially
           const submissions = await cfApiCall(
             `user.status?handle=${encodeURIComponent(user.handle)}`,
-            `Analyzing submissions for "${user.handle}"...`
+            `Loading submissions for ${user.handle}…`
           );
-
-          // 3. Load full problemset (24h localStorage cache or sequential API call)
-          const problemset = await getProblemsetProblems();
-
-          // Compute metrics & recommendations
-          const analysis = analyzeSubmissions(Array.isArray(submissions) ? submissions : []);
-          const recResult = recommendProblems(
-            problemset,
-            analysis.solvedKeys,
-            analysis.exploredTags,
-            user.rating
-          );
-
-          // Reveal results and render all sections
-          setLoading(false);
-          resultsSection.classList.remove('hidden');
+          if (!Array.isArray(submissions)) throw new Error('Codeforces returned unexpected submission data.');
+          const analysis = analyzeSubmissions(submissions);
 
           renderProfile(user, analysis);
+          // Canvas sizing depends on the results being visible.
+          resultsSection.classList.remove('hidden');
+          loadingSection.classList.add('hidden');
           renderRadarChart(analysis.radarTags);
-          renderWeakTagsList(analysis.exploredTags, analysis.unexploredTags);
+          renderWeakTagsList(analysis);
           renderDifficultyChart(analysis);
-          renderRecommendations(recResult);
           renderShareCard(user, analysis);
+          analysisStatus.textContent = `Analysis ready for ${user.handle}.`;
+
+          const range = getTargetRatingRange(user.rating);
+          targetRangePill.textContent = `Target Rating: ${range.min}–${range.max}`;
+          problemsGrid.innerHTML = '';
+          recommendationNote.textContent = 'Loading the Codeforces problem catalog…';
+          try {
+            const { items, stale } = await getProblemsetProblems();
+            renderRecommendations(recommendProblems(items, analysis.solvedKeys, analysis.practiceTags, user.rating), stale);
+          } catch {
+            recommendationNote.textContent = 'The problem catalog is unavailable. You can still review your analysis above. Run Analyze again to retry.';
+          }
         } catch (err) {
+          const message = err?.message || 'Something went wrong while analyzing this handle.';
+          if (message.startsWith('Codeforces handle not found')) handleInput.setAttribute('aria-invalid', 'true');
+          showError(message);
+        } finally {
           setLoading(false);
-          showError(err && err.message ? err.message : 'Something went wrong while fetching data.');
         }
       }
 
-      // Copy share summary with Clipboard API + textarea fallback
+      async function copyText(text) {
+        if (navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            return true;
+          } catch {
+            // Use the browser's legacy clipboard path if the modern path fails.
+          }
+        }
+        if (typeof document.execCommand !== 'function') return false;
+        const previousFocus = document.activeElement;
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.style.position = 'fixed';
+        field.style.opacity = '0';
+        document.body.appendChild(field);
+        try {
+          field.select();
+          return document.execCommand('copy') === true;
+        } catch {
+          return false;
+        } finally {
+          field.remove();
+          previousFocus?.focus();
+        }
+      }
+
       async function handleCopyShare() {
         if (!currentShareText) return;
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(currentShareText);
-          } else {
-            const ta = document.createElement('textarea');
-            ta.value = currentShareText;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-          }
-          copyBtn.textContent = 'Copied!';
-          copyBtn.classList.add('copied');
-          setTimeout(() => {
-            copyBtn.textContent = 'Copy text';
-            copyBtn.classList.remove('copied');
-          }, 2000);
-        } catch {
-          showError('Could not copy to clipboard automatically.');
+        const text = currentShareText;
+        const copied = await copyText(text);
+        if (text !== currentShareText) return;
+        copyBtn.textContent = copied ? 'Copied!' : 'Copy text';
+        copyBtn.classList.toggle('copied', copied);
+        copyStatus.textContent = copied ? 'Summary copied.' : 'Could not copy automatically. Select the summary to copy it manually.';
+      }
+
+      function handleDownloadSummary() {
+        if (!currentSummary) return;
+        const { handle, rating, solved, retried, unsolved, focus } = currentSummary;
+        const canvas = document.createElement('canvas');
+        canvas.width = 1200;
+        canvas.height = 630;
+        const context = canvas.getContext('2d');
+        if (!context || !canvas.toBlob) {
+          copyStatus.textContent = 'Image download is unavailable. You can still copy the summary.';
+          return;
         }
+
+        function text(value, x, y, size, color, maxWidth = 1000) {
+          context.font = `600 ${size}px "JetBrains Mono", monospace`;
+          context.fillStyle = color;
+          context.fillText(value, x, y, maxWidth);
+        }
+
+        const background = context.createLinearGradient(0, 0, 1200, 630);
+        background.addColorStop(0, '#101a2b');
+        background.addColorStop(1, '#180d24');
+        context.fillStyle = '#0a0a12';
+        context.fillRect(0, 0, 1200, 630);
+        context.fillStyle = background;
+        context.fillRect(42, 42, 1116, 546);
+        context.strokeStyle = '#356475';
+        context.strokeRect(42.5, 42.5, 1115, 545);
+        context.fillStyle = '#00f0ff';
+        context.fillRect(42, 42, 1116, 4);
+        text('WEAKNESS FINDER', 82, 113, 38, '#00f0ff');
+        text(`${handle}  ·  ${rating === 'Unrated' ? rating : `Rating ${rating}`}`, 82, 172, 32, '#e8eefc');
+
+        const metrics = [
+          ['Eventually solved', solved, '#b6ff3c'],
+          ['Solved after failure', retried, '#ffd7f6'],
+          ['Judged but unsolved', unsolved, '#00f0ff']
+        ];
+        metrics.forEach(([label, value, color], i) => {
+          const x = 82 + i * 365;
+          text(value.toLocaleString(), x, 268, 48, color, 324);
+          text(label, x, 304, 21, '#c2cce6', 324);
+        });
+
+        context.fillStyle = '#0d1121';
+        context.fillRect(82, 354, 1036, 151);
+        text(focus ? `Practice focus · ${focus.tag}` : 'No practice focus identified', 106, 412, 29, '#ffd7f6', 988);
+        if (focus) {
+          text(`${focus.withFailures}/${focus.judged} had judged failures  ·  ${focus.solved}/${focus.judged} eventually solved`, 106, 462, 23, '#e8eefc', 988);
+        }
+        text('Codeforces practice history', 82, 549, 20, '#c2cce6');
+
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            copyStatus.textContent = 'Could not create the summary image. You can still copy the text.';
+            return;
+          }
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `weakness-finder-${handle.replace(/[^a-z0-9_.-]/gi, '-')}.png`;
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          copyStatus.textContent = 'Summary image ready.';
+        }, 'image/png');
       }
 
       // Bind events (form submit handles both button click and Enter key)
       formEl.addEventListener('submit', handleAnalyze);
       copyBtn.addEventListener('click', handleCopyShare);
+      downloadBtn.addEventListener('click', handleDownloadSummary);
+      narrowCharts?.addEventListener?.('change', (event) => {
+        if (event.matches) radarData.open = true;
+      });
     })();
   </script>
 </body>
