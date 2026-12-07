@@ -960,7 +960,7 @@
     <header class="hero">
       <div class="hero-badge">Codeforces Diagnostic HUD</div>
       <h1 class="hero-title">Weakness Finder</h1>
-      <p class="hero-tagline">Expose your weakest algorithm tags and lock onto 3 targeted Codeforces problems.</p>
+      <p class="hero-tagline">See where your Codeforces practice gets stuck and find problems to try next.</p>
 
       <form id="analyzeForm" class="search-form" novalidate>
         <div class="input-wrap">
@@ -1036,24 +1036,26 @@
             <div id="statSolved" class="stat-value stat-value--lime">0</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">Attempted Unsolved</div>
+            <div class="stat-label">Judged, Unsolved</div>
             <div id="statUnsolved" class="stat-value">0</div>
           </div>
         </div>
+        <p id="profileRetries" class="unexplored-note"></p>
       </section>
 
       <!-- 3. Tag Strength Chart & 4. Difficulty Chart -->
       <div class="charts-grid">
         <!-- 3. Tag Strength -->
-        <section class="card" aria-label="Tag Strength Analysis">
-          <h2 class="section-title">Tag Strength Radar</h2>
+        <section class="card" aria-label="Practice by Tag">
+          <h2 class="section-title">Judged Failures by Tag</h2>
+          <p id="tagMethod" class="unexplored-note">Each percentage is the share of judged problems with a failure before first acceptance, or with a failure and no acceptance yet.</p>
           <div id="radarWrap" class="chart-canvas-wrap">
             <canvas id="radarChart"></canvas>
           </div>
-          <div id="radarEmpty" class="empty-state hidden">Not enough tagged attempts to build a radar chart yet.</div>
+          <div id="radarEmpty" class="empty-state hidden"></div>
 
           <div class="weak-tags-block">
-            <h3 class="sub-heading">5 Weakest Tags (3+ Attempts)</h3>
+            <h3 class="sub-heading">Practice Focus by Tag</h3>
             <div id="weakTagsList" class="weak-list"></div>
             <p id="unexploredNote" class="unexplored-note hidden"></p>
           </div>
@@ -1072,9 +1074,10 @@
       <!-- 5. Next 3 Problems -->
       <section class="card" aria-label="Recommended Problems">
         <div class="problems-header">
-          <h2 class="section-title section-title--lime">Next 3 Problems</h2>
+          <h2 class="section-title section-title--lime">Practice Recommendations</h2>
           <span id="targetRangePill" class="target-range-pill"></span>
         </div>
+        <p id="recommendationNote" class="unexplored-note"></p>
         <div id="problemsGrid" class="problems-grid"></div>
       </section>
 
@@ -1109,7 +1112,12 @@
       const API_DELAY_MS = 2100; // Respect ~1 request per 2 seconds rate limit
       const CACHE_KEY = 'cf_weakness_finder_problemset_v1';
       const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-      const MIN_ATTEMPTS_FOR_WEAKNESS = 3;
+      const MIN_JUDGED_PROBLEMS_PER_TAG = 5;
+      const JUDGED_FAILURES = new Set([
+        'PARTIAL', 'COMPILATION_ERROR', 'RUNTIME_ERROR', 'WRONG_ANSWER',
+        'TIME_LIMIT_EXCEEDED', 'MEMORY_LIMIT_EXCEEDED', 'IDLENESS_LIMIT_EXCEEDED',
+        'SECURITY_VIOLATED', 'CHALLENGED'
+      ]);
 
       // DOM elements
       const formEl = document.getElementById('analyzeForm');
@@ -1128,6 +1136,7 @@
       const statMaxRating = document.getElementById('statMaxRating');
       const statSolved = document.getElementById('statSolved');
       const statUnsolved = document.getElementById('statUnsolved');
+      const profileRetries = document.getElementById('profileRetries');
 
       const radarWrap = document.getElementById('radarWrap');
       const radarEmpty = document.getElementById('radarEmpty');
@@ -1135,6 +1144,7 @@
       const unexploredNote = document.getElementById('unexploredNote');
       const difficultyNote = document.getElementById('difficultyNote');
       const targetRangePill = document.getElementById('targetRangePill');
+      const recommendationNote = document.getElementById('recommendationNote');
       const problemsGrid = document.getElementById('problemsGrid');
       const shareTextEl = document.getElementById('shareText');
       const copyBtn = document.getElementById('copyBtn');
@@ -1338,193 +1348,197 @@
 
       // ===== Core Analysis Logic =====
 
-      function getProblemKey(problem) {
-        if (problem.contestId && problem.index) {
-          return `${problem.contestId}-${problem.index}`;
+      function getProblemKey(problem, submissionContestId) {
+        const contestId = problem.contestId || submissionContestId;
+        if (contestId && problem.index) return [contestId, problem.index].join('-');
+        return [problem.problemsetName || 'other', problem.index || '', problem.name || ''].join('-');
+      }
+
+      function compareSubmissionOrder(a, b) {
+        // Codeforces returns user.status in decreasing submission ID order.
+        if (Number.isSafeInteger(a.id) && Number.isSafeInteger(b.id)) return a.id - b.id;
+        if (Number.isFinite(a.time) && Number.isFinite(b.time) && a.time !== b.time) {
+          return a.time - b.time;
         }
-        return `${problem.problemsetName || 'other'}-${problem.index || ''}-${problem.name || ''}`;
+        return b.position - a.position;
       }
 
       function analyzeSubmissions(submissions) {
         const problemMap = new Map();
+        const seenSubmissionIds = new Set();
 
-        // Group submissions into unique problems; solved if any verdict === "OK"
-        for (const sub of submissions) {
+        for (const [position, sub] of submissions.entries()) {
           if (!sub || !sub.problem) continue;
-          const key = getProblemKey(sub.problem);
-          let entry = problemMap.get(key);
-          if (!entry) {
-            entry = {
-              key,
-              problem: sub.problem,
-              solved: false
-            };
-            problemMap.set(key, entry);
+          const accepted = sub.verdict === 'OK';
+          if (!accepted && !JUDGED_FAILURES.has(sub.verdict)) continue;
+          if (Number.isSafeInteger(sub.id)) {
+            if (seenSubmissionIds.has(sub.id)) continue;
+            seenSubmissionIds.add(sub.id);
           }
-          if (sub.verdict === 'OK') {
-            entry.solved = true;
+
+          const key = getProblemKey(sub.problem, sub.contestId);
+          if (!problemMap.has(key)) {
+            problemMap.set(key, { rating: null, tags: new Set(), firstAccepted: null, failures: [] });
           }
-          // Preserve rating/tags if an earlier submission lacked them
-          if (typeof entry.problem.rating !== 'number' && typeof sub.problem.rating === 'number') {
-            entry.problem = sub.problem;
+          const entry = problemMap.get(key);
+          const order = { id: sub.id, time: sub.creationTimeSeconds, position };
+          if (accepted) {
+            if (!entry.firstAccepted || compareSubmissionOrder(order, entry.firstAccepted) < 0) {
+              entry.firstAccepted = order;
+            }
+          } else {
+            entry.failures.push(order);
+          }
+          if (entry.rating === null && Number.isFinite(sub.problem.rating)) {
+            entry.rating = sub.problem.rating;
+          }
+          if (Array.isArray(sub.problem.tags)) {
+            for (const tag of sub.problem.tags) {
+              if (typeof tag === 'string' && tag && tag !== '*special') entry.tags.add(tag);
+            }
           }
         }
 
         const solvedKeys = new Set();
-        let totalSolved = 0;
         let totalAttemptedUnsolved = 0;
+        let totalSolvedAfterFailures = 0;
+        let totalFailuresBeforeAcceptance = 0;
         let unratedSolvedCount = 0;
 
-        // Difficulty buckets: 800, 900, ..., 2300, 2400+
         const bucketLabels = [];
         for (let r = 800; r <= 2300; r += 100) bucketLabels.push(String(r));
         bucketLabels.push('2400+');
-        const difficultyCounts = Object.fromEntries(bucketLabels.map((b) => [b, 0]));
-
-        // Per-tag stats
+        const difficultyCounts = Object.fromEntries(bucketLabels.map((bucket) => [bucket, 0]));
         const tagAcc = new Map();
 
-        for (const entry of problemMap.values()) {
-          const p = entry.problem;
-          const tags = Array.isArray(p.tags) ? p.tags : [];
+        for (const [key, { firstAccepted, failures, rating, tags }] of problemMap) {
+          const solved = firstAccepted !== null;
+          const failuresBeforeAcceptance = solved
+            ? failures.filter((failure) => compareSubmissionOrder(failure, firstAccepted) < 0).length
+            : 0;
+          const solvedAfterFailures = failuresBeforeAcceptance > 0;
 
-          if (entry.solved) {
-            solvedKeys.add(entry.key);
-            totalSolved += 1;
-
-            if (typeof p.rating === 'number') {
-              const clamped = Math.max(800, Math.round(p.rating / 100) * 100);
-              const bucket = clamped >= 2400 ? '2400+' : String(clamped);
-              difficultyCounts[bucket] = (difficultyCounts[bucket] || 0) + 1;
-            } else {
+          if (solved) {
+            solvedKeys.add(key);
+            totalSolvedAfterFailures += Number(solvedAfterFailures);
+            totalFailuresBeforeAcceptance += failuresBeforeAcceptance;
+            if (rating === null) {
               unratedSolvedCount += 1;
+            } else {
+              const rounded = Math.max(800, Math.round(rating / 100) * 100);
+              const bucket = rounded >= 2400 ? '2400+' : String(rounded);
+              difficultyCounts[bucket] += 1;
             }
           } else {
             totalAttemptedUnsolved += 1;
           }
 
           for (const tag of tags) {
-            let t = tagAcc.get(tag);
-            if (!t) {
-              t = { tag, solved: 0, attempted: 0, ratingSum: 0, ratedSolved: 0 };
-              tagAcc.set(tag, t);
+            if (!tagAcc.has(tag)) {
+              tagAcc.set(tag, { tag, judged: 0, solved: 0, solvedAfterFailures: 0, failuresBeforeAcceptance: 0 });
             }
-            t.attempted += 1;
-            if (entry.solved) {
-              t.solved += 1;
-              if (typeof p.rating === 'number') {
-                t.ratingSum += p.rating;
-                t.ratedSolved += 1;
-              }
-            }
+            const stats = tagAcc.get(tag);
+            stats.judged += 1;
+            stats.solved += Number(solved);
+            stats.solvedAfterFailures += Number(solvedAfterFailures);
+            stats.failuresBeforeAcceptance += failuresBeforeAcceptance;
           }
         }
 
-        const allTags = Array.from(tagAcc.values()).map((t) => {
-          const solveRate = t.attempted > 0 ? t.solved / t.attempted : 0;
-          const avgRating = t.ratedSolved > 0 ? Math.round(t.ratingSum / t.ratedSolved) : null;
-          const unexplored = t.attempted < MIN_ATTEMPTS_FOR_WEAKNESS;
+        const allTags = Array.from(tagAcc.values(), (stats) => {
+          const unsolved = stats.judged - stats.solved;
+          const withFailures = stats.solvedAfterFailures + unsolved;
           return {
-            tag: t.tag,
-            solved: t.solved,
-            attempted: t.attempted,
-            solveRate,
-            avgRating,
-            unexplored,
-            weaknessScore: unexplored ? null : 1 - solveRate
+            ...stats,
+            unsolved,
+            withFailures,
+            completionRate: stats.solved / stats.judged,
+            failureRate: withFailures / stats.judged,
+            hasEnoughHistory: stats.judged >= MIN_JUDGED_PROBLEMS_PER_TAG
           };
         });
-
-        // Weakest explored tags (3+ attempts): lowest solve rate first, then more attempts
-        const exploredTags = allTags
-          .filter((t) => !t.unexplored)
-          .sort((a, b) =>
-            a.solveRate - b.solveRate ||
-            b.attempted - a.attempted ||
-            (a.avgRating ?? 9999) - (b.avgRating ?? 9999)
-          );
-
-        const unexploredTags = allTags.filter((t) => t.unexplored);
-
-        // Top 8 to 10 most-attempted tags for the radar chart
-        const radarTags = [...allTags]
-          .sort((a, b) => b.attempted - a.attempted || b.solved - a.solved)
-          .slice(0, 10);
+        const exploredTags = allTags.filter((tag) => tag.hasEnoughHistory);
+        const practiceTags = exploredTags
+          .filter((tag) => tag.withFailures > 0)
+          .sort((a, b) => b.failureRate - a.failureRate || b.judged - a.judged || a.tag.localeCompare(b.tag));
+        const unexploredTags = allTags.filter((tag) => !tag.hasEnoughHistory);
+        const radarTags = [...exploredTags]
+          .sort((a, b) => b.judged - a.judged || a.tag.localeCompare(b.tag))
+          .slice(0, 8);
 
         return {
           solvedKeys,
-          totalSolved,
+          totalSolved: solvedKeys.size,
           totalAttemptedUnsolved,
+          totalSolvedAfterFailures,
+          totalFailuresBeforeAcceptance,
           unratedSolvedCount,
           bucketLabels,
           difficultyCounts,
           exploredTags,
+          practiceTags,
           unexploredTags,
           radarTags
         };
       }
 
-      // Compute target rating window: (rating + 100..200) rounded to nearest 100, or 800..1000 if unrated
+      // Aim one to two rating steps above the current rating, with an unrated default.
       function getTargetRatingRange(userRating) {
-        if (typeof userRating !== 'number') {
-          return { min: 800, max: 1000 };
-        }
+        if (!Number.isFinite(userRating)) return { min: 800, max: 1000 };
         const min = Math.max(800, Math.round((userRating + 100) / 100) * 100);
         const max = Math.max(min + 100, Math.round((userRating + 200) / 100) * 100);
         return { min, max };
       }
 
-      // Recommend 3 unsolved problems from weakest tags, preferring distinct tags
-      function recommendProblems(problemset, solvedKeys, exploredTags, userRating) {
+      function recommendProblems(problemset, solvedKeys, practiceTags, userRating) {
         const range = getTargetRatingRange(userRating);
-        const fallbackTags = ['dp', 'graphs', 'greedy', 'binary search', 'implementation', 'math'];
-        const rankedTags = [
-          ...exploredTags.map((t) => t.tag),
-          ...fallbackTags.filter((ft) => !exploredTags.some((et) => et.tag === ft))
-        ];
-
+        const rankedTags = practiceTags.map((entry) => entry.tag);
+        const keyFor = (problem) => [problem.c, problem.i].join('-');
         const unsolvedPool = problemset
-          .filter((p) => !solvedKeys.has(`${p.c}-${p.i}`) && !p.t.includes('*special'))
+          .filter((p) => !solvedKeys.has(keyFor(p)) && !p.t.includes('*special'))
           .sort((a, b) => b.s - a.s);
 
         const picked = [];
         const pickedKeys = new Set();
         const usedTargetTags = new Set();
 
-        function pickFromRange(minR, maxR, enforceDistinctTag) {
-          const inRange = unsolvedPool.filter((p) => p.r >= minR && p.r <= maxR);
+        function pick(problem, targetTag = null) {
+          if (picked.length >= 3 || !problem) return;
+          const key = keyFor(problem);
+          if (pickedKeys.has(key)) return;
+          pickedKeys.add(key);
+          if (targetTag) usedTargetTags.add(targetTag);
+          picked.push({
+            ...problem,
+            targetTag,
+            outsideTarget: problem.r < range.min || problem.r > range.max
+          });
+        }
 
+        // Fill the target window first, then widen one rating step at a time.
+        for (let expand = 0; expand <= 600 && picked.length < 3; expand += 100) {
+          const candidates = unsolvedPool.filter((p) =>
+            p.r >= Math.max(800, range.min - expand) && p.r <= range.max + expand &&
+            !pickedKeys.has(keyFor(p))
+          );
           for (const tag of rankedTags) {
-            if (picked.length >= 3) return;
-            if (enforceDistinctTag && usedTargetTags.has(tag)) continue;
-
-            for (const p of inRange) {
-              if (picked.length >= 3) return;
-              const key = `${p.c}-${p.i}`;
-              if (pickedKeys.has(key)) continue;
-              if (!p.t.includes(tag)) continue;
-
-              picked.push({ ...p, targetTag: tag });
-              pickedKeys.add(key);
-              usedTargetTags.add(tag);
-              if (enforceDistinctTag) break;
+            if (picked.length >= 3) break;
+            if (!usedTargetTags.has(tag)) {
+              pick(candidates.find((p) => p.t.includes(tag) && !pickedKeys.has(keyFor(p))), tag);
             }
           }
-        }
-
-        // Pass 1: Strict target range, 1 problem per distinct weak tag
-        pickFromRange(range.min, range.max, true);
-        // Pass 2: Strict target range, allow repeated weak tag if needed
-        if (picked.length < 3) pickFromRange(range.min, range.max, false);
-        // Pass 3: Gently widen rating range (e.g. for 3400+ grandmasters)
-        for (let expand = 100; expand <= 600 && picked.length < 3; expand += 100) {
-          pickFromRange(Math.max(800, range.min - expand), range.max + expand, true);
-          if (picked.length < 3) {
-            pickFromRange(Math.max(800, range.min - expand), range.max + expand, false);
+          for (const p of candidates) {
+            if (picked.length >= 3) break;
+            const tag = rankedTags.find((tag) => p.t.includes(tag));
+            if (tag) pick(p, tag);
+          }
+          for (const p of candidates) {
+            if (picked.length >= 3) break;
+            pick(p);
           }
         }
 
-        return { range, recommendations: picked };
+        return { range, recommendations: picked, hasPracticeTags: rankedTags.length > 0 };
       }
 
       // ===== Rendering Helpers =====
@@ -1572,6 +1586,7 @@
         animateCountUp(statMaxRating, typeof user.maxRating === 'number' ? user.maxRating : 'Unrated');
         animateCountUp(statSolved, analysis.totalSolved);
         animateCountUp(statUnsolved, analysis.totalAttemptedUnsolved);
+        profileRetries.textContent = `${analysis.totalSolvedAfterFailures} solved after a judged failure · ${analysis.totalFailuresBeforeAcceptance} failed submissions before first acceptance`;
       }
 
       function renderRadarChart(radarTags) {
@@ -1580,9 +1595,12 @@
           radarChartInstance = null;
         }
 
-        if (!radarTags.length || typeof Chart === 'undefined') {
+        if (radarTags.length < 3 || typeof Chart === 'undefined') {
           radarWrap.classList.add('hidden');
           radarEmpty.classList.remove('hidden');
+          radarEmpty.textContent = radarTags.length < 3
+            ? `The radar needs at least three tags with ${MIN_JUDGED_PROBLEMS_PER_TAG} judged problems each.`
+            : 'The radar chart is unavailable.';
           return;
         }
 
@@ -1595,8 +1613,8 @@
           data: {
             labels: radarTags.map((t) => t.tag),
             datasets: [{
-              label: 'Solve Rate (%)',
-              data: radarTags.map((t) => Math.round(t.solveRate * 100)),
+              label: 'Problems with judged failures (%)',
+              data: radarTags.map((t) => Math.round(t.failureRate * 100)),
               backgroundColor: 'rgba(0, 240, 255, 0.18)',
               borderColor: '#00f0ff',
               borderWidth: 2,
@@ -1642,8 +1660,10 @@
                 callbacks: {
                   label: (ctxItem) => {
                     const item = radarTags[ctxItem.dataIndex];
-                    const avgText = item.avgRating ? ` · avg ${item.avgRating}` : '';
-                    return ` ${Math.round(item.solveRate * 100)}% (${item.solved}/${item.attempted}${avgText})`;
+                    return [
+                      `${item.withFailures}/${item.judged} had judged failures`,
+                      `${item.solved}/${item.judged} eventually solved`
+                    ];
                   }
                 }
               }
@@ -1652,28 +1672,29 @@
         });
       }
 
-      function renderWeakTagsList(exploredTags, unexploredTags) {
-        const weakestFive = exploredTags.slice(0, 5);
+      function renderWeakTagsList({ exploredTags, practiceTags, unexploredTags }) {
+        const focusTags = practiceTags.slice(0, 5);
 
-        if (!weakestFive.length) {
-          weakTagsList.innerHTML = `<div class="empty-state">No tags have ${MIN_ATTEMPTS_FOR_WEAKNESS}+ attempts yet. Tags with fewer than ${MIN_ATTEMPTS_FOR_WEAKNESS} attempts are treated as unexplored.</div>`;
+        if (!focusTags.length) {
+          const message = exploredTags.length
+            ? 'Your tags with enough history have no judged failures to highlight.'
+            : `A tag needs ${MIN_JUDGED_PROBLEMS_PER_TAG} distinct judged problems before it can become a practice focus.`;
+          weakTagsList.innerHTML = `<div class="empty-state">${message}</div>`;
         } else {
-          weakTagsList.innerHTML = weakestFive.map((item) => {
-            const pct = Math.round(item.solveRate * 100);
-            const barClass = pct < 45 ? 'bar-fill--critical' : pct < 75 ? 'bar-fill--mid' : 'bar-fill--good';
-            const avgLabel = item.avgRating ? `avg ${item.avgRating}` : 'avg —';
-
+          weakTagsList.innerHTML = focusTags.map((item) => {
+            const pct = Math.round(item.failureRate * 100);
             return `
               <div class="weak-row">
                 <div class="weak-row-top">
                   <span class="weak-tag-name">${escapeHTML(item.tag)}</span>
                   <span class="weak-tag-meta">
-                    <span class="weak-tag-rate">${pct}%</span>
-                    · ${item.solved}/${item.attempted} solved · ${escapeHTML(avgLabel)}
+                    <span class="weak-tag-rate">${pct}% had judged failures</span>
+                    · ${item.withFailures}/${item.judged} problems
                   </span>
                 </div>
-                <div class="bar-track" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100">
-                  <div class="bar-fill ${barClass}" data-target-width="${pct}"></div>
+                <p class="weak-tag-meta">${item.solved}/${item.judged} eventually solved · ${item.solvedAfterFailures} solved after failure · ${item.unsolved} still unsolved</p>
+                <div class="bar-track" aria-hidden="true">
+                  <div class="bar-fill bar-fill--critical" data-target-width="${pct}"></div>
                 </div>
               </div>
             `;
@@ -1692,7 +1713,7 @@
         if (unexploredTags.length > 0) {
           const preview = unexploredTags.slice(0, 6).map((t) => t.tag).join(', ');
           const suffix = unexploredTags.length > 6 ? `, +${unexploredTags.length - 6} more` : '';
-          unexploredNote.textContent = `Unexplored (<${MIN_ATTEMPTS_FOR_WEAKNESS} attempts): ${preview}${suffix}`;
+          unexploredNote.textContent = `Fewer than ${MIN_JUDGED_PROBLEMS_PER_TAG} judged problems: ${preview}${suffix}`;
           unexploredNote.classList.remove('hidden');
         } else {
           unexploredNote.classList.add('hidden');
@@ -1784,8 +1805,13 @@
       }
 
       function renderRecommendations(recResult) {
-        const { range, recommendations } = recResult;
+        const { range, recommendations, hasPracticeTags } = recResult;
         targetRangePill.textContent = `Target Rating: ${range.min}–${range.max}`;
+        const hasOutsideTarget = recommendations.some((problem) => problem.outsideTarget);
+        recommendationNote.textContent = [
+          hasPracticeTags ? '' : 'General practice based on rating. Personalization needs a tag with enough judged history and recorded failures.',
+          hasOutsideTarget ? 'The target had too few available problems. Any wider picks are marked below.' : ''
+        ].filter(Boolean).join(' ');
 
         if (!recommendations.length) {
           problemsGrid.innerHTML = '<div class="empty-state">No matching unsolved problems found right now.</div>';
@@ -1807,6 +1833,9 @@
                   <span class="problem-rating">${escapeHTML(p.r)}</span>
                 </div>
                 <h3 class="problem-name" style="margin-top: 8px;">${escapeHTML(p.n)}</h3>
+                <p class="weak-tag-meta">
+                  ${p.targetTag ? `Practice focus: ${escapeHTML(p.targetTag)}` : 'General practice'}${p.outsideTarget ? ' · Outside target' : ''}
+                </p>
                 <div class="problem-tags" style="margin-top: 12px;">${tagsHtml}</div>
               </div>
               <a class="btn-open" href="${safeUrl}" target="_blank" rel="noopener noreferrer">
@@ -1819,14 +1848,12 @@
 
       function renderShareCard(user, analysis) {
         const ratingText = typeof user.rating === 'number' ? String(user.rating) : 'Unrated';
-        const weakest = analysis.exploredTags[0];
+        const focus = analysis.practiceTags[0];
 
-        if (weakest) {
-          const pct = Math.round(weakest.solveRate * 100);
-          currentShareText = `My weakest tag: ${weakest.tag} (${pct}% solve rate). Rating: ${ratingText}. Solved: ${analysis.totalSolved}.`;
-        } else {
-          currentShareText = `My weakest tag: None yet (<${MIN_ATTEMPTS_FOR_WEAKNESS} attempts per tag). Rating: ${ratingText}. Solved: ${analysis.totalSolved}.`;
-        }
+        const focusText = focus
+          ? `Practice focus: ${focus.tag}. ${focus.withFailures}/${focus.judged} judged problems had failures before acceptance or are still unsolved. Eventually solved: ${focus.solved}/${focus.judged}.`
+          : 'No practice focus from judged history yet.';
+        currentShareText = `My Codeforces practice: ${analysis.totalSolved} solved (${analysis.totalSolvedAfterFailures} after failure). Rating: ${ratingText}. ${focusText}`;
 
         shareTextEl.textContent = currentShareText;
         copyBtn.textContent = 'Copy text';
@@ -1873,7 +1900,7 @@
           const recResult = recommendProblems(
             problemset,
             analysis.solvedKeys,
-            analysis.exploredTags,
+            analysis.practiceTags,
             user.rating
           );
 
@@ -1883,7 +1910,7 @@
 
           renderProfile(user, analysis);
           renderRadarChart(analysis.radarTags);
-          renderWeakTagsList(analysis.exploredTags, analysis.unexploredTags);
+          renderWeakTagsList(analysis);
           renderDifficultyChart(analysis);
           renderRecommendations(recResult);
           renderShareCard(user, analysis);
